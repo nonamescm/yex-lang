@@ -7,8 +7,6 @@
   - [About](#about)
   - [Installation](#installation)
     - [NOTE](#note)
-  - [How to](#how-to)
-  - [TODO](#todo)
   - [Contributing](#contributing)
 
 ## About
@@ -24,17 +22,6 @@ Done, yex is now installed!
 ### NOTE
 
 if you want the repl install it with this command `cargo install --git https://github.com/nonamescm/yex-lang.git`
-
-## How to
-
-A basic tutorial can be found at [DOCS.md](/DOCS.md)
-
-## TODO
-
-- [ ] Closures
-- [x] Garbage collection
-- [x] Lists
-- [ ] Modules
 
 ## Contributing
 
