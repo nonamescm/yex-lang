@@ -4,3 +4,4 @@ perf.data*
 flamegraph.svg
 rust-toolchain
 .obsidian
+/advent-of-code/

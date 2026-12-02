@@ -5,11 +5,11 @@ use vm::Symbol;
 use crate::{
     error::{ParseError, ParseResult},
     lexer::Lexer,
-    parser::ast::{LetBind, Location},
+    parser::ast::{Bind, DefBind, Lambda, LetBind, Location},
     tokens::{Token, TokenType as Tkt},
 };
 
-use self::ast::{Bind, Def, Expr, ExprKind, Literal, MatchArm, Pattern, Stmt, StmtKind, VarDecl};
+use self::ast::{Expr, ExprKind, Literal, MatchArm, Pattern, Stmt, StmtKind, VarDecl};
 
 pub mod ast;
 
@@ -107,7 +107,7 @@ impl Parser {
             let bind = self.var_decl()?;
             let value = self.function(false)?;
 
-            members.push(Def { value, bind });
+            members.push(DefBind { value, bind });
         }
 
         self.expect(&Tkt::End)?;
@@ -132,7 +132,11 @@ impl Parser {
         let bind = self.var_decl()?;
         let value = self.function(false)?;
 
-        Ok(Stmt::new(StmtKind::Def(Def { value, bind }), line, column))
+        Ok(Stmt::new(
+            StmtKind::Def(DefBind { value, bind }),
+            line,
+            column,
+        ))
     }
 
     fn next(&mut self) -> ParseResult<()> {
@@ -345,14 +349,61 @@ impl Parser {
     }
 
     fn fn_(&mut self) -> ParseResult<Expr> {
+        let (line, column) = (self.current.line, self.current.column);
         self.expect(&Tkt::Fn)?;
-        self.function(true)
+        let lambda = self.function(true)?;
+        Ok(Expr::new(ExprKind::Lambda(lambda), line, column))
     }
 
-    fn function(&mut self, is_lambda: bool) -> ParseResult<Expr> {
-        let line = self.current.line;
-        let column = self.current.column;
+    fn where_clause(&mut self) -> ParseResult<(Vec<VarDecl>, Vec<Bind>)> {
+        if self.current.token != Tkt::Where {
+            return Ok(Default::default());
+        }
 
+        self.next()?;
+
+        let mut binds = vec![];
+        let mut ids = vec![];
+
+        while matches!(self.current.token, Tkt::Def | Tkt::Let) {
+            if self.current.token == Tkt::Def {
+                let (_, name, lambda) = self.def_proto()?;
+                binds.push(Bind::Def(DefBind {
+                    bind: name,
+                    value: lambda,
+                }));
+                ids.push(name);
+                self.expect(&Tkt::Semicolon)?;
+            } else {
+                self.expect(&Tkt::Let)?;
+                loop {
+                    let (symbols, value) = self.let_bind()?;
+                    for symbol in &symbols {
+                        self.check_unused(symbol)?;
+                    }
+
+                    for symbol in &symbols {
+                        self.locals.insert(*symbol);
+                    }
+
+                    binds.push(Bind::Let(value));
+                    ids.extend(symbols);
+
+                    self.expect(&Tkt::Semicolon)?;
+
+                    if matches!(self.current.token, Tkt::Def | Tkt::End) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        self.expect(&Tkt::End)?;
+
+        Ok((ids, binds))
+    }
+
+    fn function(&mut self, is_lambda: bool) -> ParseResult<Lambda> {
         let locals = take(&mut self.locals);
 
         let mut ids = vec![];
@@ -367,20 +418,21 @@ impl Parser {
 
         let body = self.fn_body(is_lambda)?;
 
+        let (where_ids, where_) = self.where_clause()?;
+
+        ids.extend(where_ids);
+
         for id in ids {
             self.locals.remove(&id);
         }
 
         self.locals = locals;
 
-        Ok(Expr::new(
-            ExprKind::Lambda {
-                args,
-                body: Box::new(body),
-            },
-            line,
-            column,
-        ))
+        Ok(Lambda {
+            args,
+            body: Box::new(body),
+            where_,
+        })
     }
 
     fn fn_body(&mut self, is_lambda: bool) -> ParseResult<Expr> {
@@ -566,33 +618,7 @@ impl Parser {
         ))
     }
 
-    // fn where_clause(&mut self) -> ParseResult<Vec<WhereClauseKind>> {
-    //     if self.current.token != Tkt::Where {
-    //         return Ok(vec![]);
-    //     }
-
-    //     self.next()?;
-
-    //     let mut binds = vec![];
-
-    //     while matches!(self.current.token, Tkt::Def | Tkt::Let) {
-    //         if self.current.token == Tkt::Def {
-    //             let (location, bind, value) = self.def_proto()?;
-    //             binds.push(WhereClauseKind::Def(Bind {
-    //                 bind,
-    //                 value: Box::new(value),
-    //                 where_: self.where_clause()?,
-    //                 location,
-    //             }));
-    //         } else {
-    //             self.expect(&Tkt::Let)?;
-    //         }
-    //     }
-
-    //     Ok(binds)
-    // }
-
-    fn def_proto(&mut self) -> ParseResult<(Location, VarDecl, Expr)> {
+    fn def_proto(&mut self) -> ParseResult<(Location, VarDecl, Lambda)> {
         self.expect(&Tkt::Def)?;
 
         let line = self.current.line;
@@ -611,8 +637,6 @@ impl Parser {
     fn def_(&mut self) -> ParseResult<Expr> {
         let (Location { line, column }, name, value) = self.def_proto()?;
 
-        // let where_clause = self.where_clause()?;
-
         self.expect(&Tkt::In)?;
 
         let body = self.expr()?;
@@ -621,7 +645,7 @@ impl Parser {
 
         Ok(Expr::new(
             ExprKind::Def {
-                bind: Bind::new(name, Box::new(value), line, column),
+                bind: DefBind { bind: name, value },
                 body: Box::new(body),
             },
             line,
@@ -970,6 +994,26 @@ impl Parser {
         }
     }
 
+    fn do_(&mut self) -> ParseResult<Expr> {
+        let line = self.current.line;
+        let column = self.current.column;
+        self.expect(&Tkt::Do)?;
+
+        let expr = self.expr()?;
+        self.expect(&Tkt::Semicolon)?;
+
+        let next = self.expr()?;
+
+        Ok(Expr::new(
+            ExprKind::Do {
+                body: Box::new(expr),
+                next: Box::new(next),
+            },
+            line,
+            column,
+        ))
+    }
+
     fn primary(&mut self) -> ParseResult<Expr> {
         let line = self.current.line;
         let column = self.current.column;
@@ -1015,6 +1059,7 @@ impl Parser {
             Tkt::FatArrow => self.become_()?,
             Tkt::Match => self.match_()?,
             Tkt::Try => self.try_()?,
+            Tkt::Do => self.do_()?,
 
             // not supported
             other => self.throw(format!("unexpected token '{other}'"))?,

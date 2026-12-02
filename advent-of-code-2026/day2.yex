@@ -1,0 +1,71 @@
+def fromChar c =
+	match c with
+	| "r" -> 0
+	| "o" -> 1
+	| "y" -> 2
+	| "g" -> 3
+	| "b" -> 4
+	| "v" -> 5
+
+def solve inp = go steps 0 0
+	where
+		let steps = List.map fromChar (Str.toList inp);
+		def go steps curr dist = match steps with
+			| next :: ss -> =>go ss next (dist + ((next - curr + 5) % 6 + 1))
+			| [] -> dist;
+	end
+
+// SortTree (count, value) left right
+type SortTree = SortTree node left right with
+	def insert value (SortTree.SortTree (count, curr) left right) =
+		if value > curr      then SortTree.SortTree (count, curr) left (insertOrRoot value right) 
+		else if value < curr then SortTree.SortTree (count, curr) (insertOrRoot value left) right
+		else                      SortTree.SortTree (count + 1, curr) left right
+		where
+			def insertOrRoot new node =
+				match node with
+				| nil -> SortTree.SortTree (1, new) nil nil
+				| _   -> SortTree.insert new node;
+		end
+
+	def sort xs = walk tree
+		where
+			def walk tree = match tree with
+				| SortTree.SortTree value left right -> concat (concat (walk right) [value]) (walk left)
+				| nil -> [];
+			let tree = List.fold SortTree.insert (SortTree.SortTree (0, 3) nil nil) xs;
+		end
+end
+
+def concat ys xs =
+	go xs (List.rev ys)
+	where
+		def go acc ys =
+			match ys with
+			| [] -> acc
+			| y :: ys' -> =>go (y :: acc) ys';
+	end
+
+def repeat n x = go [] n x
+	where
+		def go acc n x =
+			if n <= 0
+				then acc
+				else =>go (x :: acc) (n - 1) x;
+	end
+
+def flip f a b = f b a
+
+def solve2 inp = go orderedSteps 6 0
+	where
+		let
+			steps = List.map (fn c -> let c' = fromChar c; in if c' == 0 then 6 else c') (Str.toList inp);
+			orderedSteps = SortTree.sort steps
+				|> List.map (fn (c, v) -> repeat c v)
+				|> List.fold (flip concat) [];
+		def go steps curr dist = match steps with
+			| next :: ss -> =>go ss next (dist + ((next - curr + 5) % 6 + 1))
+			| [] -> dist;
+	end
+
+let _ = println (solve2 (input "> "))

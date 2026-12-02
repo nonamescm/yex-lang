@@ -25,6 +25,7 @@ pub enum TokenType {
     Try,
     Rescue,
     Is,
+    Do,
 
     // mathematical operators
     Add,
@@ -100,6 +101,7 @@ impl std::fmt::Display for TokenType {
             Self::Try => "try".into(),
             Self::Rescue => "rescue".into(),
             Self::Is => "is".into(),
+            Self::Do => "do".into(),
 
             Self::Add => '+'.into(),
             Self::Sub => '-'.into(),
@@ -168,6 +170,7 @@ pub fn fetch_keyword<T: AsRef<str>>(word: T) -> Option<TokenType> {
         "try" => Some(TokenType::Try),
         "rescue" => Some(TokenType::Rescue),
         "is" => Some(TokenType::Is),
+        "do" => Some(TokenType::Do),
         _ => None,
     }
 }

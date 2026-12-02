@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{borrow::Borrow, collections::HashMap};
 
 use vm::{
     Bytecode, EnvTable, Fn, FnKind, List, OpCode, OpCodeMetadata, Symbol, Value, YexModule,
@@ -6,8 +6,8 @@ use vm::{
 };
 
 use crate::parser::ast::{
-    BinOp, Bind, Def, Expr, ExprKind, LetBind, Literal, Location, MatchArm, Pattern, Stmt,
-    StmtKind, VarDecl,
+    BinOp, Bind, DefBind, Expr, ExprKind, Lambda, LetBind, Literal, Location, MatchArm, Pattern,
+    Stmt, StmtKind, VarDecl,
 };
 
 #[derive(Default)]
@@ -366,13 +366,7 @@ impl Compiler {
         }
     }
 
-    fn lambda_expr(
-        &mut self,
-        name: Option<Symbol>,
-        args: &[Pattern],
-        body: &Expr,
-        loc: &Location,
-    ) -> GcRef<Fn> {
+    fn lambda_expr(&mut self, name: Option<Symbol>, lambda: &Lambda, loc: &Location) -> GcRef<Fn> {
         // creates the lambda scope
         self.scope_stack.push(Scope::new());
 
@@ -387,14 +381,54 @@ impl Compiler {
 
         // emit all the patterns, most of them are probably just variable assignments, but some of
         // them may be complex patterns, so we still need to check for the should_pop value
-        for arg in args {
+        for arg in &lambda.args {
             let (_, fixes) = self.match_pattern(arg, false, loc);
 
             fix_stack.extend(fixes);
         }
 
+        for bind in &lambda.where_ {
+            match bind {
+                Bind::Def(def) => {
+                    let lambda = self.lambda_expr(Some(def.bind), &def.value, loc);
+                    self.emit_const_and_push(Value::Fn(lambda), loc);
+                    self.emit_save(def.bind, loc);
+                }
+                Bind::Let(let_) => {
+                    let mut declarations = Vec::new();
+                    let mut fix_stack = Vec::new();
+                    // compiles the value and pushes it on the stack
+                    self.expr(&let_.value);
+
+                    // try to match against the value
+                    let (symbols, fixes) = self.match_pattern(&let_.bind, false, loc);
+                    declarations.extend_from_slice(&symbols);
+                    fix_stack.extend_from_slice(&fixes);
+
+                    // emit a jump to ignore the
+                    let jmp_label = self.scope().opcodes.len();
+                    self.emit_op(OpCode::Jmp(0), loc);
+
+                    for offset in fix_stack {
+                        self.scope_mut().opcodes[offset].opcode =
+                            OpCode::Jmf(self.scope().opcodes.len());
+                    }
+
+                    // emit the call to raise
+                    self.emit_const_and_push("No match of rhs value".to_string().into(), loc);
+                    self.emit_const_and_push(Symbol::from("MatchError").into(), loc);
+                    self.emit_op(OpCode::Loag("raise".into()), loc);
+                    self.emit_op(OpCode::Call(2), loc);
+
+                    // patch the jump to the end
+                    self.scope_mut().opcodes[jmp_label].opcode =
+                        OpCode::Jmp(self.scope().opcodes.len());
+                }
+            }
+        }
+
         // compiles the body
-        self.expr(body);
+        self.expr(&lambda.body);
 
         // emit a jump to ignore the
         let jmp_label = self.scope().opcodes.len();
@@ -423,15 +457,55 @@ impl Compiler {
         // convert it to a `Fn` struct
         let func = GcRef::new(Fn {
             body: GcRef::new(FnKind::Bytecode(opcodes)),
-            arity: args.len(),
+            arity: lambda.args.len(),
             args: stackvec![],
         });
-
 
         self.emit_const(Value::Fn(func.clone()));
 
         // push the function onto the stack
         func
+    }
+
+    fn let_expr<T>(&mut self, binds: &[T], body: &Expr, loc: &Location)
+    where
+        T: Borrow<LetBind>,
+    {
+        let mut declarations = Vec::new();
+        let mut fix_stack = Vec::new();
+        for LetBind { bind, value } in binds.iter().map(Borrow::borrow) {
+            // compiles the value and pushes it on the stack
+            self.expr(value);
+
+            // try to match against the value
+            let (symbols, fixes) = self.match_pattern(bind, false, loc);
+            declarations.extend_from_slice(&symbols);
+            fix_stack.extend_from_slice(&fixes);
+        }
+
+        self.expr(body);
+
+        // remove all the declarations from the local scope
+        for decl in declarations {
+            self.scope_mut().locals.remove(&decl);
+        }
+
+        // emit a jump to ignore the
+        let jmp_label = self.scope().opcodes.len();
+        self.emit_op(OpCode::Jmp(0), loc);
+
+        for offset in fix_stack {
+            self.scope_mut().opcodes[offset].opcode = OpCode::Jmf(self.scope().opcodes.len());
+        }
+
+        // emit the call to raise
+        self.emit_const_and_push("No match of rhs value".to_string().into(), loc);
+        self.emit_const_and_push(Symbol::from("MatchError").into(), loc);
+        self.emit_op(OpCode::Loag("raise".into()), loc);
+        self.emit_op(OpCode::Call(2), loc);
+
+        // patch the jump to the end
+        self.scope_mut().opcodes[jmp_label].opcode = OpCode::Jmp(self.scope().opcodes.len());
     }
 
     fn expr(&mut self, node: &Expr) {
@@ -442,9 +516,15 @@ impl Compiler {
             ExprKind::Lit(lit) => self.emit_lit(lit, loc),
 
             // compiles a lambda expression
-            ExprKind::Lambda { args, body } => {
-                let func = self.lambda_expr(None, args, body, loc);
+            ExprKind::Lambda(lambda) => {
+                let func = self.lambda_expr(None, lambda, loc);
                 self.emit_const_and_push(Value::Fn(func), loc);
+            }
+
+            ExprKind::Do { body, next } => {
+                self.expr(body);
+                self.emit_op(OpCode::Pop, loc);
+                self.expr(next);
             }
 
             ExprKind::App { callee, args, tail } => {
@@ -484,61 +564,18 @@ impl Compiler {
             }
 
             ExprKind::If { cond, then, else_ } => self.if_expr(cond, then, else_, loc),
-
             ExprKind::Match { expr, arms } => self.match_expr(expr, arms, loc),
-
-            ExprKind::Let { binds, body } => {
-                let mut declarations = Vec::new();
-                let mut fix_stack = Vec::new();
-                for LetBind { bind, value } in binds {
-                    // compiles the value and pushes it on the stack
-                    self.expr(value);
-
-                    // try to match against the value
-                    let (symbols, fixes) = self.match_pattern(bind, false, loc);
-                    declarations.extend_from_slice(&symbols);
-                    fix_stack.extend_from_slice(&fixes);
-                }
-
-                self.expr(body);
-
-                // remove all the declarations from the local scope
-                for decl in declarations {
-                    self.scope_mut().locals.remove(&decl);
-                }
-
-                // emit a jump to ignore the
-                let jmp_label = self.scope().opcodes.len();
-                self.emit_op(OpCode::Jmp(0), loc);
-
-                for offset in fix_stack {
-                    self.scope_mut().opcodes[offset].opcode =
-                        OpCode::Jmf(self.scope().opcodes.len());
-                }
-
-                // emit the call to raise
-                self.emit_const_and_push("No match of rhs value".to_string().into(), loc);
-                self.emit_const_and_push(Symbol::from("MatchError").into(), loc);
-                self.emit_op(OpCode::Loag("raise".into()), loc);
-                self.emit_op(OpCode::Call(2), loc);
-
-                // patch the jump to the end
-                self.scope_mut().opcodes[jmp_label].opcode =
-                    OpCode::Jmp(self.scope().opcodes.len());
-            }
+            ExprKind::Let { binds, body } => self.let_expr(binds, body, loc),
             ExprKind::Def {
-                bind: Bind { bind, value, .. },
+                bind:
+                    DefBind {
+                        bind,
+                        value: lambda,
+                    },
                 body,
             } => {
-                let Expr {
-                    location,
-                    kind: ExprKind::Lambda { args, body: lambda },
-                } = value.as_ref()
-                else {
-                    unreachable!();
-                };
                 // compiles the value
-                let f = self.lambda_expr(Some(*bind), args, lambda, location);
+                let f = self.lambda_expr(Some(*bind), lambda, loc);
                 self.emit_const_and_push(Value::Fn(f), loc);
                 // emits the `Save` instruction
                 self.emit_save(*bind, loc);
@@ -676,8 +713,9 @@ impl Compiler {
 
         match &node.kind {
             // compiles a `def` statement into a `Savg` instruction
-            StmtKind::Def(Def { bind, value, .. }) => {
-                self.expr(value);
+            StmtKind::Def(DefBind { bind, value, .. }) => {
+                let lambda = self.lambda_expr(Some(*bind), value, loc);
+                self.emit_const_and_push(Value::Fn(lambda), loc);
                 self.emit_op(OpCode::Savg(*bind), &node.location);
             }
 
@@ -726,18 +764,12 @@ impl Compiler {
         &mut self,
         decl: &VarDecl,
         variants: &[(VarDecl, Vec<VarDecl>)],
-        members: &[Def],
+        members: &[DefBind],
         loc: &Location,
     ) {
         let mut table = EnvTable::new();
         for m in members {
-            let func = match &m.value.kind {
-                ExprKind::Lambda { args, body } => {
-                    Value::Fn(self.lambda_expr(Some(m.bind), args, body, loc))
-                }
-                _ => unreachable!(),
-            };
-
+            let func = Value::Fn(self.lambda_expr(Some(m.bind), &m.value, loc));
             table.insert(m.bind, func);
         }
 

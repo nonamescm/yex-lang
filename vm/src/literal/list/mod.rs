@@ -30,7 +30,7 @@ impl List {
         self.head.is_none()
     }
 
-    /// Prepends a value to the end, returning the list
+    /// Prepends a value to the start, returning the list
     #[must_use]
     pub fn prepend(&self, elem: Value) -> Self {
         let node = GcRef::new(Node {

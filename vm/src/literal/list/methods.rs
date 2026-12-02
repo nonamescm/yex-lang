@@ -42,8 +42,8 @@ pub fn fold(vm: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value>
     let fun = args[0].clone();
 
     for it in &xs {
-        vm.push(it);
         vm.push(acc);
+        vm.push(it);
         vm.push(fun.clone());
 
         vm.run(vec![OpCodeMetadata::new_empty(OpCode::Call(2))])?;

@@ -41,10 +41,10 @@ let (Person.p "John" 18) = Person.p "John" 18
 let type_test =
 	let
 		p = Person.p "John" 18;
-		_ = assert "Person is not adult" (Person.adult? p);
-		_ = assert "p is not a Person" (p is Person);
-		_ = assert "John should be older" ((Person.older (Person.p "Martin" 14) p) == "John");
 	in
+		do assert "Person is not adult" (Person.adult? p);
+		do assert "p is not a Person" (p is Person);
+		do assert "John should be older" ((Person.older (Person.p "Martin" 14) p) == "John");
 		:ok
 
 let exception_test =
@@ -110,7 +110,7 @@ with
 		| "(" :: rest -> (Token.lpr, rest)
 		| ")" :: rest -> (Token.rpr, rest)
 		| chr :: _ if numeric? chr ->
-			def reducer (cond, number) chr =
+			def reducer chr (cond, number) =
 				if cond && numeric? chr
 				then (cond, (chr :: number))
 				else (false, number)
@@ -213,26 +213,19 @@ def concat ys xs =
 	in go go xs (List.rev ys)
 
 let _ =
-	concat [1,2,3] [4,5,6]
-	|> fn r -> r == [1,2,3,4,5,6]
-	|> assert "Concat test failed"
-
-let _ =
-	Str.toList "-1 + 2 * 3 - 4 / 5"
-	|> lex
-	|> Ast.parse
-	|> eval
-	|> fn r -> r == 4.2
-	|> assert "Calculator test failed"
-
-let _ =
-	match (Result.ok 10) with
-	| Result.ok 10 -> ()
-	| _ -> assert "Result (ok) test failed!" false
-
-let _ =
-	match (Result.fail 10) with
-	| Result.fail 10 -> ()
-	| Result.ok 10 -> assert "Result (err) test failed!" false
-
-let _ = println "Everything is alright!"
+	do concat [1,2,3] [4,5,6]
+		|> fn r -> r == [1,2,3,4,5,6]
+		|> assert "Concat test failed";
+	do Str.toList "-1 + 2 * 3 - 4 / 5"
+		|> lex
+		|> Ast.parse
+		|> eval
+		|> fn r -> r == 4.2
+		|> assert "Calculator test failed";
+	do match (Result.ok 10) with
+		| Result.ok 10 -> ()
+		| _ -> assert "Result (ok) test failed!" false;
+	do match (Result.fail 10) with
+		| Result.fail 10 -> ()
+		| Result.ok 10 -> assert "Result (err) test failed!" false;
+	println "Everything is alright!"

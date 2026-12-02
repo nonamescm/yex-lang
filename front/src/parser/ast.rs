@@ -126,25 +126,6 @@ impl<'a> From<UnOp> for &'a [OpCode] {
 }
 
 #[derive(Debug)]
-pub struct Bind {
-    #[allow(clippy::struct_field_names)]
-    pub bind: VarDecl,
-    pub value: Box<Expr>,
-    #[allow(unused)]
-    pub location: Location,
-}
-
-impl Bind {
-    pub fn new(bind: VarDecl, value: Box<Expr>, line: usize, column: usize) -> Self {
-        Self {
-            bind,
-            value,
-            location: Location { line, column },
-        }
-    }
-}
-
-#[derive(Debug)]
 pub struct MatchArm {
     pub cond: Pattern,
     pub body: Box<Expr>,
@@ -164,13 +145,31 @@ impl MatchArm {
 }
 
 #[derive(Debug)]
+pub enum Bind {
+    Let(LetBind),
+    Def(DefBind),
+}
+
+#[derive(Debug)]
 pub struct LetBind {
     pub bind: Pattern,
     pub value: Box<Expr>,
 }
 
 #[derive(Debug)]
+pub struct Lambda {
+    pub args: Vec<Pattern>, // specifies the arguments name and types
+    pub body: Box<Expr>,    // the function body
+    pub where_: Vec<Bind>,
+}
+
+#[derive(Debug)]
 pub enum ExprKind {
+    Do {
+        body: Box<Expr>,
+        next: Box<Expr>,
+    },
+
     If {
         cond: Box<Expr>,
         then: Box<Expr>,
@@ -181,8 +180,9 @@ pub enum ExprKind {
         binds: Vec<LetBind>,
         body: Box<Expr>,
     },
+
     Def {
-        bind: Bind,
+        bind: DefBind,
         body: Box<Expr>,
     },
 
@@ -191,10 +191,7 @@ pub enum ExprKind {
         arms: Vec<MatchArm>,
     },
 
-    Lambda {
-        args: Vec<Pattern>, // specifies the arguments name and types
-        body: Box<Expr>,    // the function body
-    },
+    Lambda(Lambda),
 
     App {
         callee: Box<Expr>,
@@ -314,14 +311,14 @@ impl Stmt {
 }
 
 #[derive(Debug)]
-pub struct Def {
-    pub value: Expr,
+pub struct DefBind {
+    pub value: Lambda,
     pub bind: VarDecl,
 }
 
 #[derive(Debug)]
 pub enum StmtKind {
-    Def(Def),
+    Def(DefBind),
     Let {
         bind: Pattern,
         value: Expr,
@@ -329,6 +326,6 @@ pub enum StmtKind {
     Type {
         name: VarDecl,
         variants: Vec<(VarDecl, Vec<VarDecl>)>,
-        members: Vec<Def>,
+        members: Vec<DefBind>,
     },
 }
