@@ -1,6 +1,6 @@
 use std::{fmt, io};
 
-use crate::{raise_err, Symbol};
+use crate::{Symbol, raise_err};
 
 #[derive(Debug)]
 pub struct InterpretError {

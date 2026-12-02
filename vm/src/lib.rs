@@ -29,8 +29,8 @@ mod stack;
 
 use gc::GcRef;
 use literal::{
-    fun::{FnArgs, NativeFn},
     TryGet,
+    fun::{FnArgs, NativeFn},
 };
 
 use crate::error::InterpretResult;
@@ -38,18 +38,18 @@ use crate::error::InterpretResult;
 pub use crate::{
     env::EnvTable,
     literal::{
+        Value,
         fun::{Fn, FnKind},
         list::List,
         symbol::Symbol,
         tuple::Tuple,
         yexmodule::YexModule,
-        Value,
     },
     opcode::{OpCode, OpCodeMetadata},
     stack::StackVec,
 };
 
-const STACK_SIZE: usize = 512;
+const STACK_SIZE: usize = 2usize.pow(10);
 const NIL: Value = Value::Nil;
 
 static mut LINE: usize = 1;
@@ -79,13 +79,12 @@ macro_rules! raise_err {
     };
 }
 
-type Stack = StackVec<Value, STACK_SIZE>;
+type Stack = Vec<Value>;
 
 /// Bytecode for the virtual machine, contains the instructions to be executed and the constants to
 /// be loaded
 pub type Bytecode = Vec<OpCodeMetadata>;
 
-type BytecodeRef<'a> = &'a Bytecode;
 use std::{mem::swap, ops, ptr};
 /// Implements the Yex virtual machine, which runs the [`crate::OpCode`] instructions in a stack
 /// model
@@ -98,10 +97,26 @@ pub struct VirtualMachine {
     globals: EnvTable,
 }
 
+#[derive(Clone)]
+struct Frame {
+    bytecode: Bytecode,
+    locals: usize,
+    ip: usize,
+}
+
+#[derive(Copy, Clone)]
+struct Handler {
+    offset: usize,
+    frames: usize,
+    stack: usize,
+    used_locals: usize,
+    frame_locals: usize,
+}
+
 impl VirtualMachine {
     /// Reset the instruction pointer and the stack
     pub fn reset(&mut self) {
-        self.stack = stackvec![];
+        self.stack = vec![];
     }
 
     /// sets the constants for execution
@@ -126,72 +141,133 @@ impl VirtualMachine {
     }
 
     /// Executes a given set of bytecode instructions
-    pub fn run(&mut self, bytecode: BytecodeRef) -> InterpretResult<()> {
-        let mut try_stack = vec![];
+    pub fn run(&mut self, start: Bytecode) -> InterpretResult<()> {
+        if cfg!(debug_assertions) {
+            eprintln!("{start:?}");
+            eprintln!("constants: {:?}", self.constants);
+        }
 
-        let mut ip = 0;
-        let mut frame_locals = 0;
+        let mut handlers: Vec<Handler> = vec![];
+        let mut frames = vec![Frame {
+            bytecode: start,
+            ip: 0,
+            locals: 0,
+        }];
 
-        while ip < bytecode.len() {
-            let op = unsafe {
-                let op = bytecode[ip];
-                LINE = op.line;
-                COLUMN = op.column;
-                op.opcode
+        loop {
+            let err = match self.exec(&mut frames, &mut handlers) {
+                Ok(()) => return Ok(()),
+                Err(e) => e,
             };
 
+            let Some(h) = handlers.pop() else {
+                return Err(err);
+            };
+
+            frames.truncate(h.frames);
+            self.stack.truncate(h.stack);
+            self.used_locals = h.used_locals;
+
+            let last = frames.last_mut().unwrap();
+            last.locals = h.frame_locals;
+            last.ip = h.offset + 1;
+            self.push(err.err.into());
+        }
+    }
+
+    fn exec(
+        &mut self,
+        frames: &mut Vec<Frame>,
+        handlers: &mut Vec<Handler>,
+    ) -> InterpretResult<()> {
+        while let Some(fi) = frames.len().checked_sub(1) {
+            if frames[fi].ip >= frames[fi].bytecode.len() {
+                let f = frames.pop().unwrap();
+                self.used_locals -= f.locals;
+                handlers.retain(|h| h.frames <= frames.len());
+                continue;
+            }
+
+            let meta = frames[fi].bytecode[frames[fi].ip];
+            unsafe {
+                LINE = meta.line;
+                COLUMN = meta.column;
+            }
+            let op = meta.opcode;
             self.debug_stack(&op);
 
-            let res = match op {
-                OpCode::Try(offset) => {
-                    try_stack.push(offset);
-                    Ok(())
-                }
-
+            match op {
+                OpCode::Try(offset) => handlers.push(Handler {
+                    offset,
+                    frames: frames.len(),
+                    stack: self.stack.len(),
+                    used_locals: self.used_locals,
+                    frame_locals: frames[fi].locals,
+                }),
                 OpCode::EndTry => {
-                    try_stack.pop();
-                    Ok(())
+                    handlers.pop();
                 }
 
-                OpCode::Jmp(offset) => {
-                    ip = offset;
+                OpCode::Jmp(o) => {
+                    frames[fi].ip = o;
                     continue;
                 }
-
-                OpCode::Jmf(offset) => {
+                OpCode::Jmf(o) => {
                     if !self.pop().to_bool() {
-                        ip = offset;
+                        frames[fi].ip = o;
                         continue;
                     }
-                    Ok(())
+                }
+
+                OpCode::Call(arity) => {
+                    let fun: GcRef<Fn> = self.pop().get()?;
+                    if arity < fun.arity {
+                        let mut args = stackvec![];
+                        for _ in 0..arity {
+                            args.push(self.pop());
+                        }
+                        self.push(Value::Fn(GcRef::new(fun.apply(&args))));
+                    } else {
+                        let args = self.call_args(arity, &fun);
+                        if arity > fun.arity {
+                            raise!(
+                                CallError,
+                                "Too many arguments passed to function {:?}",
+                                fun
+                            )?;
+                        }
+                        match &*fun.body {
+                            FnKind::Bytecode(bc) => {
+                                frames[fi].ip += 1;
+                                for a in args.iter() {
+                                    self.push(a.clone());
+                                }
+                                frames.push(Frame {
+                                    bytecode: bc.clone(),
+                                    ip: 0,
+                                    locals: 0,
+                                });
+                                continue;
+                            }
+                            FnKind::Native(p) => self.call_native(*p, Some(args))?,
+                        }
+                    }
                 }
 
                 OpCode::TCall(arity) => {
-                    self.valid_tail_call(arity, bytecode)?;
-                    ip = 0;
-                    self.used_locals -= frame_locals;
-                    frame_locals = 0;
+                    self.valid_tail_call(arity, &frames[fi].bytecode)?;
+                    self.used_locals -= frames[fi].locals;
+                    frames[fi].locals = 0;
+                    frames[fi].ip = 0;
+                    handlers.retain(|h| h.frames < frames.len());
                     continue;
                 }
 
-                _ => self.run_op(op, &mut frame_locals),
-            };
-
-            if let Err(e) = res {
-                if try_stack.is_empty() {
-                    return Err(e);
-                }
-
-                let try_ip = try_stack.pop().unwrap();
-                self.push(e.err.into());
-                ip = try_ip;
+                _ => self.run_op(op, &mut frames[fi].locals)?,
             }
 
-            ip += 1;
+            frames[fi].ip += 1;
         }
-
-        self.used_locals -= frame_locals;
-
         Ok(())
     }
 
@@ -216,9 +292,8 @@ impl VirtualMachine {
             }
 
             OpCode::Swap(a, b) => unsafe {
-                let a = std::ptr::from_mut(self.stack.get_uninit_mut(a));
-                let b = std::ptr::from_mut(self.stack.get_uninit_mut(b));
-
+                let a = std::ptr::from_mut(self.stack.get_unchecked_mut(a));
+                let b = std::ptr::from_mut(self.stack.get_unchecked_mut(b));
                 ptr::swap(a, b);
             },
 
@@ -237,9 +312,6 @@ impl VirtualMachine {
                     self.push(elem);
                 }
             }
-
-            // function calls
-            OpCode::Call(arity) => self.call(arity)?,
 
             // mathematical operators
             OpCode::Add => self.binop(|a, b| a + b)?,
@@ -384,7 +456,8 @@ impl VirtualMachine {
             | OpCode::EndTry
             | OpCode::Jmp(..)
             | OpCode::Jmf(..)
-            | OpCode::TCall(..) => unreachable!(),
+            | OpCode::TCall(..)
+            | OpCode::Call(..) => unreachable!(),
         }
 
         Ok(())
@@ -393,7 +466,7 @@ impl VirtualMachine {
     #[cfg(debug_assertions)]
     /// Debug the values on the stack and in the bytecode
     pub fn debug_stack(&self, instruction: &OpCode) {
-        eprintln!("Stack: {:#?} ({instruction:?})", self.stack);
+        eprintln!("Stack: {:?} ({instruction:?})", self.stack);
     }
 
     #[cfg(not(debug_assertions))]
@@ -401,11 +474,7 @@ impl VirtualMachine {
     pub fn debug_stack(&self, _: &OpCode) {}
 
     #[inline]
-    fn call_args(&mut self, arity: usize, fun: &Fn) -> Option<FnArgs> {
-        if fun.is_bytecode() && fun.args.is_empty() {
-            return None;
-        }
-
+    fn call_args(&mut self, arity: usize, fun: &Fn) -> FnArgs {
         let mut args = stackvec![];
 
         for i in (1..).take(arity) {
@@ -418,57 +487,7 @@ impl VirtualMachine {
             args.push(arg.clone());
         }
 
-        Some(args)
-    }
-
-    #[inline]
-    pub(crate) fn call(&mut self, arity: usize) -> InterpretResult<()> {
-        let fun: GcRef<Fn> = self.pop().get()?;
-
-        if arity < fun.arity {
-            let mut args = stackvec![];
-
-            for _ in 0..arity {
-                args.push(self.pop());
-            }
-
-            self.push(Value::Fn(GcRef::new(fun.apply(&args))));
-            return Ok(());
-        }
-
-        let args = self.call_args(arity, &fun);
-
-        if arity > fun.arity {
-            raise!(
-                CallError,
-                "Too many arguments passed for function {:?}",
-                fun
-            )?;
-        }
-
-        match &*fun.body {
-            FnKind::Bytecode(bytecode) => self.call_bytecode(bytecode, args),
-            FnKind::Native(ptr) => self.call_native(*ptr, args),
-        }
-    }
-
-    #[inline]
-    fn call_bytecode(
-        &mut self,
-        bytecode: BytecodeRef,
-        args: Option<FnArgs>,
-    ) -> InterpretResult<()> {
-        self.used_locals += 1;
-
-        args.map(|stack| {
-            for arg in stack {
-                self.push(arg);
-            }
-        });
-
-        self.run(bytecode)?;
-        self.used_locals -= 1;
-        Ok(())
+        args
     }
 
     #[inline]
@@ -479,18 +498,18 @@ impl VirtualMachine {
     }
 
     #[inline]
-    fn valid_tail_call(&mut self, arity: usize, frame: BytecodeRef) -> InterpretResult<()> {
+    fn valid_tail_call(&mut self, arity: usize, frame: &Bytecode) -> InterpretResult<()> {
         let fun: GcRef<Fn> = self.pop().get()?;
 
         match &*fun.body {
             FnKind::Bytecode(_) if fun.arity != arity => {
-                raise!(TailCallError, "")
+                raise!(TailCallError, "Wrong arity for tail call.")
             }
             FnKind::Bytecode(bytecode) if bytecode != frame => {
-                raise!(TailCallError, "")
+                raise!(TailCallError, "Attempted to tail into different function.")
             }
             FnKind::Native(_) => {
-                raise!(TailCallError, "")
+                raise!(TailCallError, "Attempted to tail into native function.")
             }
             FnKind::Bytecode(_) => Ok(()),
         }
@@ -503,7 +522,7 @@ impl VirtualMachine {
 
     #[track_caller]
     pub(crate) fn pop(&mut self) -> Value {
-        self.stack.pop()
+        self.stack.pop().unwrap().clone()
     }
 
     fn binop<T, F>(&mut self, f: F) -> InterpretResult<()>
@@ -529,11 +548,11 @@ impl VirtualMachine {
 
 impl Default for VirtualMachine {
     fn default() -> Self {
-        const STACK: Stack = StackVec::new();
+        let stack: Stack = Vec::with_capacity(STACK_SIZE);
 
         let prelude = prelude::prelude();
         Self {
-            stack: STACK,
+            stack,
             locals: vec![NIL; u16::MAX.into()],
             used_locals: 0,
             constants: Vec::new(),

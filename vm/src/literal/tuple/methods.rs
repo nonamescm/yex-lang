@@ -1,9 +1,9 @@
 use std::fmt::Write;
 
 use crate::{
-    error::InterpretResult,
-    literal::{nil, TryGet},
     Value, VirtualMachine,
+    error::InterpretResult,
+    literal::{TryGet, nil},
 };
 
 use super::Tuple;

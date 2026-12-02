@@ -15,7 +15,7 @@ pub mod symbol;
 pub mod tuple;
 pub mod yexmodule;
 
-use crate::{error::InterpretResult, gc::GcRef, raise, VirtualMachine};
+use crate::{VirtualMachine, error::InterpretResult, gc::GcRef, raise};
 
 use fun::Fn;
 use list::List;
@@ -23,7 +23,7 @@ use symbol::Symbol;
 use yexmodule::YexModule;
 
 use self::{
-    ffi::{userdata::UserData, Ffi},
+    ffi::{Ffi, userdata::UserData},
     symbol::YexSymbol,
     tuple::Tuple,
 };
@@ -136,7 +136,7 @@ pub enum Value {
 
 impl Clone for Value {
     fn clone(&self) -> Self {
-        use Value::{Bool, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData, FFI};
+        use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
 
         match self {
             List(xs) => List(xs.clone()),
@@ -197,7 +197,7 @@ impl Value {
     /// Convert the constant to a boolean
     #[must_use]
     pub fn to_bool(&self) -> bool {
-        use Value::{Bool, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData, FFI};
+        use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
 
         match self {
             Bool(b) => *b,
@@ -213,7 +213,7 @@ impl Value {
     /// returns the type of the value
     #[must_use]
     pub fn type_of(&self) -> GcRef<YexModule> {
-        use Value::{Bool, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData, FFI};
+        use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
 
         match self {
             Module(t) | Tagged(t, _, _) => return t.clone(),
@@ -247,7 +247,7 @@ impl From<Value> for bool {
 
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use Value::{Bool, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData, FFI};
+        use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
         let tk = match self {
             Fn(f) => format!("fn({})", f.arity),
             Nil => "nil".to_string(),

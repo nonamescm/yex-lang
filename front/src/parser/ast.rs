@@ -1,4 +1,4 @@
-use vm::{gc::GcRef, OpCode, Symbol, Value};
+use vm::{OpCode, Symbol, Value, gc::GcRef};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Location {

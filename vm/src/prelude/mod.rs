@@ -1,9 +1,10 @@
 use crate::{
+    InterpretResult, Symbol, VirtualMachine, YexModule,
     env::EnvTable,
     error::InterpretError,
     gc::GcRef,
-    literal::{nil, show, TryGet, Value},
-    raise_err, InterpretResult, Symbol, VirtualMachine, YexModule,
+    literal::{TryGet, Value, nil, show},
+    raise_err,
 };
 use std::io::{self, Write};
 
@@ -83,7 +84,7 @@ fn r#type(args: &[Value]) -> InterpretResult<Value> {
 }
 
 fn inspect(args: &[Value]) -> InterpretResult<Value> {
-    Ok(Value::Str(GcRef::new(format!("{:#?}", &args[0]))))
+    Ok(Value::Str(GcRef::new(format!("{:#?}", args[0]))))
 }
 
 fn num(args: &[Value]) -> InterpretResult<Value> {
@@ -116,7 +117,7 @@ pub fn prelude() -> EnvTable {
     let mut prelude = EnvTable::with_capacity(64);
     insert_fn!(:vm prelude, "println", println, 1);
     insert_fn!(:vm prelude, "print", print, 1);
-    insert_fn!(:vm prelude, "print_stack!", debug_stack, 1);
+    insert_fn!(:vm prelude, "printStack!", debug_stack, 1);
     insert_fn!(prelude, "input", input);
     insert_fn!(prelude, "type", r#type);
     insert_fn!(prelude, "inspect", inspect);

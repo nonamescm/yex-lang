@@ -1,4 +1,4 @@
-use crate::{env::EnvTable, gc::GcRef, literal, Symbol, Value};
+use crate::{Symbol, Value, env::EnvTable, gc::GcRef, literal};
 
 use super::{fun::Fn, list, str, tuple};
 

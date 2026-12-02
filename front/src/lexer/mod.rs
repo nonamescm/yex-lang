@@ -1,7 +1,7 @@
 use vm::Symbol;
 
 use crate::error::ParseError;
-use crate::tokens::{fetch_keyword, Token, TokenType};
+use crate::tokens::{Token, TokenType, fetch_keyword};
 
 const EOF: char = '\0';
 

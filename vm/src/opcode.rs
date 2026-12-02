@@ -242,6 +242,16 @@ impl OpCodeMetadata {
             opcode,
         }
     }
+
+    /// Creates a new [`OpCodeMetadata`] with empty data
+    #[must_use]
+    pub fn new_empty(opcode: OpCode) -> Self {
+        Self {
+            line: 0,
+            column: 0,
+            opcode,
+        }
+    }
 }
 
 impl std::fmt::Debug for OpCodeMetadata {

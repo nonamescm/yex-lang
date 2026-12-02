@@ -24,7 +24,7 @@ fn eval_file(file: &str) {
     let mut vm = VirtualMachine::default();
 
     vm.set_consts(ct);
-    if let Err(e) = vm.run(&bt) {
+    if let Err(e) = vm.run(bt) {
         eprintln!("{e}");
         exit(1);
     }
@@ -57,7 +57,7 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
     let mut vm = VirtualMachine::default();
 
     loop {
-        let line = if let Ok(str) = repl.readline("yex> ") {
+        let line = if let Ok(str) = repl.readline("repl>  ") {
             str.trim().to_string()
         } else {
             repl.save_history(&path).ok();
@@ -75,7 +75,7 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
                 Ok((mut bt, ct)) => {
                     patch_bytecode(&mut bt, vm.constants.len());
                     vm.constants.extend(ct);
-                    vm.run(&bt).unwrap_or_else(|e| println!("{e}"));
+                    vm.run(bt).unwrap_or_else(|e| println!("{e}"));
                     println!("{}", vm.pop_last());
                 }
                 Err(err) => {
@@ -87,7 +87,7 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
                 Ok((mut bt, ct)) => {
                     patch_bytecode(&mut bt, vm.constants.len());
                     vm.constants.extend(ct);
-                    vm.run(&bt).unwrap_or_else(|e| println!("{e}"));
+                    vm.run(bt).unwrap_or_else(|e| println!("{e}"));
                     println!("{}", vm.pop_last());
                 }
                 Err(err) => {

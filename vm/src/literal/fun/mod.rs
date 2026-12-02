@@ -1,5 +1,5 @@
 use crate::{
-    error::InterpretResult, gc::GcRef, stackvec, Bytecode, StackVec, Value, VirtualMachine,
+    Bytecode, StackVec, Value, VirtualMachine, error::InterpretResult, gc::GcRef, stackvec,
 };
 pub type NativeFn = fn(*mut VirtualMachine, Vec<Value>) -> InterpretResult<Value>;
 pub type FnBody = GcRef<FnKind>;

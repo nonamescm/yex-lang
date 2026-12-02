@@ -2,7 +2,7 @@ pub(crate) mod methods;
 
 use crate::{
     gc::GcRef,
-    literal::{nil, Value},
+    literal::{Value, nil},
 };
 
 type Link = Option<GcRef<Node>>;

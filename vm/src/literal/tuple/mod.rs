@@ -1,6 +1,6 @@
 pub mod methods;
 
-use crate::{gc::GcRef, Value};
+use crate::{Value, gc::GcRef};
 
 #[derive(Debug, PartialEq, Clone)]
 /// A yex tuple

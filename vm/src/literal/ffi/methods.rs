@@ -1,8 +1,8 @@
 use crate::{
+    Symbol, Value, VirtualMachine,
     error::InterpretResult,
     gc::GcRef,
-    literal::{result, TryGet},
-    Symbol, Value, VirtualMachine,
+    literal::{TryGet, result},
 };
 
 use super::Ffi;

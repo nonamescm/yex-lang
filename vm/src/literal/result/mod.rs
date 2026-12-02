@@ -1,4 +1,4 @@
-use crate::{error::InterpretResult, gc::GcRef, Symbol, Tuple, Value, VirtualMachine, YexModule};
+use crate::{Symbol, Tuple, Value, VirtualMachine, YexModule, error::InterpretResult, gc::GcRef};
 
 #[must_use]
 pub fn ok(args: Vec<Value>) -> Value {

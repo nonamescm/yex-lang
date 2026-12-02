@@ -1,9 +1,9 @@
 use std::fmt::Write;
 
 use crate::{
+    OpCode, OpCodeMetadata, VirtualMachine,
     error::InterpretResult,
-    literal::{nil, TryGet, Value},
-    VirtualMachine,
+    literal::{TryGet, Value, nil},
 };
 
 use super::List;
@@ -23,7 +23,7 @@ pub fn map(vm: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value> 
         .map(|it| {
             vm.push(it);
             vm.push(fun.clone());
-            vm.call(1)?;
+            vm.run(vec![OpCodeMetadata::new_empty(OpCode::Call(1))])?;
             Ok(vm.pop())
         })
         .try_fold(List::new(), |xs, x| match x {
@@ -46,7 +46,7 @@ pub fn fold(vm: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value>
         vm.push(acc);
         vm.push(fun.clone());
 
-        vm.call(2)?;
+        vm.run(vec![OpCodeMetadata::new_empty(OpCode::Call(2))])?;
 
         acc = vm.pop();
     }
@@ -66,7 +66,7 @@ pub fn filter(vm: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Valu
         vm.push(x.clone());
         vm.push(fun.clone());
 
-        vm.call(1)?;
+        vm.run(vec![OpCodeMetadata::new_empty(OpCode::Call(1))])?;
 
         let res = vm.pop();
         if res.to_bool() {
@@ -118,7 +118,7 @@ pub fn find(vm: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value>
         vm.push(x.clone());
         vm.push(fun.clone());
 
-        vm.call(1)?;
+        vm.run(vec![OpCodeMetadata::new_empty(OpCode::Call(1))])?;
 
         if vm.pop().to_bool() {
             return Ok(x);

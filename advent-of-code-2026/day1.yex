@@ -1,0 +1,85 @@
+def fst (a, b) = a
+def snd (a, b) = b
+
+type Node = n gt cnt v l r with
+	def insert n (Node.n order cnt value left right) =
+		if order n value then
+			match right with
+			| nil -> Node.n order cnt value left (Node.root order cnt n)
+			| right' -> Node.n order cnt value left (Node.insert n right')
+		else if order value n then
+			match left with
+			| nil -> Node.n order cnt value (Node.root order cnt n) right
+			| left' -> Node.n order cnt value (Node.insert n left') right
+		else
+			Node.n order cnt (cnt n value) left right
+
+	def root gt cnt x = Node.n gt cnt x nil nil
+
+	def sortedForward node =
+		match node with
+		| Node.n _ _ v l r -> concat (Node.sortedForward r) (v :: Node.sortedForward l)
+		| nil -> []
+
+	def sortedBackward node =
+		match node with
+		| Node.n _ _ v l r -> concat (Node.sortedBackward l) (v :: Node.sortedBackward r)
+		| nil -> []
+end
+
+def concat ys xs =
+	def go acc ys =
+		match ys with
+		| [] -> acc
+		| y :: ys' -> =>go (y :: acc) ys'
+	in go xs (List.rev ys)
+
+def sortNodes (x :: xs) =
+	List.fold
+		(fn tree val -> Node.insert val tree)
+		(Node.root
+			(fn a b -> snd a > snd b)
+			(fn a b -> (concat (fst a) (fst b), snd b))
+			x)
+		xs
+
+def rankMostCommon (x :: xs) =
+	List.fold
+		(fn tree val -> Node.insert ([val], 1) tree)
+		(Node.root
+			(fn a b -> List.head (fst a) > List.head (fst b))
+			(fn a b -> (fst b, snd b + 1))
+			([x], 1))
+		xs
+
+def reduce f (x :: xs) = List.fold f x xs
+
+def take n xs =
+	def go acc n xs =
+		if n == 0 then acc
+		else match xs with
+			| x :: xs' -> =>go (x :: acc) (n - 1) xs'
+			| [] -> acc
+	in go [] n xs
+
+let _ =
+	let
+		numbers = input ""
+			|> Str.split "\t"
+			|> List.map num;
+		groups = rankMostCommon numbers;
+		nodes = sortNodes (Node.sortedForward groups);
+		ff = Node.sortedForward nodes
+			|> List.map fst
+			|> reduce concat;
+		bb = Node.sortedBackward nodes
+			|> List.map fst
+			|> reduce concat;
+	in (
+		take 3 bb
+		|> reduce (fn a b -> a * b)
+		|> println,
+		take 3 ff
+		|> reduce (fn a b -> a * b)
+		|> println
+	)

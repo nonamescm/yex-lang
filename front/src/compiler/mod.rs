@@ -71,17 +71,21 @@ impl Compiler {
         }
     }
 
-    fn emit_const(&mut self, const_: Value, node: &Location) -> usize {
+    fn emit_const_and_push(&mut self, const_: Value, node: &Location) -> usize {
+        let pos = self.emit_const(const_);
+        self.emit_op(OpCode::Push(pos), node);
+        pos
+    }
+
+    fn emit_const(&mut self, const_: Value) -> usize {
         if !matches!(const_, Value::Module(_))
             && let Some(idx) = self.constants.iter().position(|c| c == &const_)
         {
-            self.emit_op(OpCode::Push(idx), node);
             return idx;
         }
 
         let pos = self.constants.len();
         self.constants.push(const_);
-        self.emit_op(OpCode::Push(pos), node);
         pos
     }
 
@@ -218,7 +222,7 @@ impl Compiler {
 
                 // compares it with the tag of the value on the top of the stack
                 self.emit_op(OpCode::TagOf, loc);
-                self.emit_const(Symbol::from(name).into(), loc);
+                self.emit_const_and_push(Symbol::from(name).into(), loc);
                 self.emit_op(OpCode::Eq, loc);
 
                 let mut declarations = vec![];
@@ -260,7 +264,7 @@ impl Compiler {
 
                 self.emit_load(&local, loc);
                 self.emit_op(OpCode::Len, loc);
-                self.emit_const((args.len() as f64).into(), loc);
+                self.emit_const_and_push((args.len() as f64).into(), loc);
                 self.emit_op(OpCode::Eq, loc);
 
                 // emit the jump place-holder
@@ -283,6 +287,15 @@ impl Compiler {
                 let local = self.emit_unique(loc);
                 let mut labels = vec![];
                 let mut declarations = vec![];
+
+                self.emit_load(&local, loc);
+                self.emit_const_and_push(List::new().into(), loc);
+                self.emit_op(OpCode::Eq, loc);
+                self.emit_op(OpCode::Not, loc);
+
+                let offset = self.scope().opcodes.len();
+                self.emit_op(OpCode::Jmf(0), loc);
+                labels.push(offset);
 
                 self.emit_load(&local, loc);
                 self.emit_op(OpCode::Loag("List".into()), loc);
@@ -308,7 +321,7 @@ impl Compiler {
             }
 
             Pattern::EmptyList => {
-                self.emit_const(List::new().into(), loc);
+                self.emit_const_and_push(List::new().into(), loc);
                 self.emit_op(OpCode::Eq, loc);
 
                 let offset = self.scope().opcodes.len();
@@ -329,7 +342,7 @@ impl Compiler {
         // keep track of all the jump offsets
         let mut jmps = vec![];
 
-        self.emit_const("Starting match".to_string().into(), loc);
+        self.emit_const_and_push("Starting match".to_string().into(), loc);
         self.emit_op(OpCode::Pop, loc);
 
         for arm in arms {
@@ -341,8 +354,8 @@ impl Compiler {
         // this section is ignored by any arm, since they jump to the next section in the end,
         // thus, if anything here is executed, it's a sign that the match couldn't match anything,
         // which is probably a bug, so it will just raise a new exception
-        self.emit_const("Couldn't match any clause".to_string().into(), loc);
-        self.emit_const(Symbol::from("MatchError").into(), loc);
+        self.emit_const_and_push("Couldn't match any clause".to_string().into(), loc);
+        self.emit_const_and_push(Symbol::from("MatchError").into(), loc);
         self.emit_op(OpCode::Loag("raise".into()), loc);
         self.emit_op(OpCode::Call(2), loc);
 
@@ -353,9 +366,22 @@ impl Compiler {
         }
     }
 
-    fn lambda_expr(&mut self, args: &[Pattern], body: &Expr, loc: &Location) -> GcRef<Fn> {
+    fn lambda_expr(
+        &mut self,
+        name: Option<Symbol>,
+        args: &[Pattern],
+        body: &Expr,
+        loc: &Location,
+    ) -> GcRef<Fn> {
         // creates the lambda scope
         self.scope_stack.push(Scope::new());
+
+        let self_ref_patch = self.scope().opcodes.len();
+        self.emit_op(OpCode::Nop, loc);
+
+        if let Some(n) = name {
+            self.emit_save(n, loc);
+        }
 
         let mut fix_stack = vec![];
 
@@ -379,8 +405,8 @@ impl Compiler {
         }
 
         // emit the call to raise
-        self.emit_const("No match of rhs value".to_string().into(), loc);
-        self.emit_const(Symbol::from("MatchError").into(), loc);
+        self.emit_const_and_push("No match of rhs value".to_string().into(), loc);
+        self.emit_const_and_push(Symbol::from("MatchError").into(), loc);
         self.emit_op(OpCode::Loag("raise".into()), loc);
         self.emit_op(OpCode::Call(2), loc);
 
@@ -388,17 +414,24 @@ impl Compiler {
         self.scope_mut().opcodes[jmp_label].opcode = OpCode::Jmp(self.scope().opcodes.len());
 
         // pops the lambda scope
-        let Scope { opcodes, .. } = self.scope_stack.pop().unwrap();
+        let Scope { mut opcodes, .. } = self.scope_stack.pop().unwrap();
+
+        if name.is_some() {
+            opcodes[self_ref_patch].opcode = OpCode::Push(self.constants.len());
+        }
 
         // convert it to a `Fn` struct
-        let func = Fn {
+        let func = GcRef::new(Fn {
             body: GcRef::new(FnKind::Bytecode(opcodes)),
             arity: args.len(),
             args: stackvec![],
-        };
+        });
+
+
+        self.emit_const(Value::Fn(func.clone()));
 
         // push the function onto the stack
-        GcRef::new(func)
+        func
     }
 
     fn expr(&mut self, node: &Expr) {
@@ -410,8 +443,8 @@ impl Compiler {
 
             // compiles a lambda expression
             ExprKind::Lambda { args, body } => {
-                let func = self.lambda_expr(args, body, loc);
-                self.emit_const(Value::Fn(func), loc);
+                let func = self.lambda_expr(None, args, body, loc);
+                self.emit_const_and_push(Value::Fn(func), loc);
             }
 
             ExprKind::App { callee, args, tail } => {
@@ -484,8 +517,8 @@ impl Compiler {
                 }
 
                 // emit the call to raise
-                self.emit_const("No match of rhs value".to_string().into(), loc);
-                self.emit_const(Symbol::from("MatchError").into(), loc);
+                self.emit_const_and_push("No match of rhs value".to_string().into(), loc);
+                self.emit_const_and_push(Symbol::from("MatchError").into(), loc);
                 self.emit_op(OpCode::Loag("raise".into()), loc);
                 self.emit_op(OpCode::Call(2), loc);
 
@@ -497,13 +530,18 @@ impl Compiler {
                 bind: Bind { bind, value, .. },
                 body,
             } => {
+                let Expr {
+                    location,
+                    kind: ExprKind::Lambda { args, body: lambda },
+                } = value.as_ref()
+                else {
+                    unreachable!();
+                };
                 // compiles the value
-                self.expr(value);
-
+                let f = self.lambda_expr(Some(*bind), args, lambda, location);
+                self.emit_const_and_push(Value::Fn(f), loc);
                 // emits the `Save` instruction
                 self.emit_save(*bind, loc);
-
-                // emits a `nil` value, since everything should return something
                 self.expr(body);
             }
 
@@ -564,7 +602,7 @@ impl Compiler {
                 }
 
                 // emits the empty list
-                self.emit_const(Value::List(List::new()), loc);
+                self.emit_const_and_push(Value::List(List::new()), loc);
 
                 for _ in 0..xs.len() {
                     self.emit_op(OpCode::Prep, loc);
@@ -661,8 +699,8 @@ impl Compiler {
                 }
 
                 // emit the call to raise
-                self.emit_const("No match of rhs value".to_string().into(), loc);
-                self.emit_const(Symbol::from("MatchError").into(), loc);
+                self.emit_const_and_push("No match of rhs value".to_string().into(), loc);
+                self.emit_const_and_push(Symbol::from("MatchError").into(), loc);
                 self.emit_op(OpCode::Loag("raise".into()), loc);
                 self.emit_op(OpCode::Call(2), loc);
 
@@ -694,7 +732,9 @@ impl Compiler {
         let mut table = EnvTable::new();
         for m in members {
             let func = match &m.value.kind {
-                ExprKind::Lambda { args, body } => Value::Fn(self.lambda_expr(args, body, loc)),
+                ExprKind::Lambda { args, body } => {
+                    Value::Fn(self.lambda_expr(Some(m.bind), args, body, loc))
+                }
                 _ => unreachable!(),
             };
 

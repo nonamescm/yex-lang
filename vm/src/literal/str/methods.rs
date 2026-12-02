@@ -1,8 +1,9 @@
 use crate::{
+    List, Value, VirtualMachine,
     error::InterpretResult,
     gc::GcRef,
-    literal::{nil, TryGet},
-    raise, List, Value, VirtualMachine,
+    literal::{TryGet, nil},
+    raise,
 };
 
 pub fn get(_: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value> {
