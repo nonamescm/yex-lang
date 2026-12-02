@@ -1,32 +1,66 @@
 def assert message condition =
-	if !condition then
-		raise :AssertionError message
-	else
-		nil
+	if !condition
+		then raise :AssertionError message
+		else nil
 
-let ops_test =
-	let tests =
-		[ 1 +   2 == 3
-		, 1 -   2 == -1
-		, 1 *   2 == 2
-		, 1 /   2 == 0.5
-		, 3 %   2 == 1
-		, 1 <<< 2 == 4
-		, 1 >>> 2 == 0
-		, 1 &&& 2 == 0
-		, 1 ||| 2 == 3
-		, 1 ^^^ 2 == 3
-		, 1 ==  1
-		, 1 !=  2
-		, 1 <   2
-		, 1 <=  1
-		, 3 >   2
-		, 3 >=  3
-		, 1 &&  2
-		, 1 ||  0
-		];
-	in
-		List.map (assert "Operator test failed") tests
+type Test = Test name f with
+	def should msg cond =
+		if cond
+		then Result.ok ()
+		else Result.fail ["Expected to satisfy ", msg]
+
+	def eq expected got =
+		if expected == got
+		then Result.ok ()
+		else Result.fail ["Expected ", expected, ", got ", got]
+
+	def raises expected f =
+		try
+			do f ();
+			Result.fail ["Expected ", expected, " to be raised."]
+		rescue err
+			Test.eq expected err
+
+	def test name f = Test.Test name f
+
+	def run (Test.Test name f) = match failures (f Test) with
+		| [] -> println ("Passed " + name)
+		| xs -> do List.map (printError name) xs; ()
+		where
+			def failures xs = List.rev (go [] xs)
+				where
+					def go acc xs = match xs with
+						| []                      -> acc
+						| Result.fail parts :: xs -> =>go (parts :: acc) xs
+						| Result.ok _       :: xs -> =>go acc xs;
+				end;
+			def printError name parts =
+				do List.map print (name :: ": " :: parts);
+				println "";
+		end
+end
+
+let operatorTests = Test.test "Operator tests" (fn t ->
+		[ t.eq 3    (1 + 2)
+		, t.eq (-1) (1 - 2)
+		, t.eq 2    (1 * 2)
+		, t.eq 0.5  (1 / 2)
+		, t.eq 1    (3 % 2)
+		, t.eq 4    (1 <<< 2)
+		, t.eq 0    (1 >>> 2)
+		, t.eq 0    (1 &&& 2)
+		, t.eq 3    (1 ||| 2)
+		, t.eq 3    (1 ^^^ 2)
+
+		, t.should "1 == 1" (1 == 1)
+		, t.should "1 != 2" (1 != 2)
+		, t.should "1 < 2"  (1 < 2)
+		, t.should "1 <= 1" (1 <= 1)
+		, t.should "3 >  2" (3 >  2)
+		, t.should "3 >= 3" (3 >= 3)
+		, t.should "1 && 2" (1 && 2)
+		, t.should "1 || 0" (1 || 0)
+		])
 
 type Person = p name age with
 	def adult? (Person.p "John" age) =
@@ -36,54 +70,66 @@ type Person = p name age with
 		if age >= age' then name else name'
 end
 
-let (Person.p "John" 18) = Person.p "John" 18
+let typeTests = Test.test "Type tests" (fn t ->
+	[ t.should "Person is not adult"  (Person.adult? p)
+	, t.should "p is not a Person"    (p is Person)
+	, t.should "John should be older" ((Person.older (Person.p "Martin" 14) p) == "John")
+	, t.should "Person should match"  (testMatch ())
+	]
+	where
+		let p = Person.p "John" 18;
+		def testMatch () = match Person.p "John" 18 with
+			| Person.p "John" 18 -> true
+			| _ -> false;
+	end)
 
-let type_test =
-	let
-		p = Person.p "John" 18;
-	in
-		do assert "Person is not adult" (Person.adult? p);
-		do assert "p is not a Person" (p is Person);
-		do assert "John should be older" ((Person.older (Person.p "Martin" 14) p) == "John");
-		:ok
+let exceptionTests = Test.test "Exception tests" (fn t ->
+	[ t.should "Not raise and rescue AssertionError" (noRaises ())
+	, t.raises :AssertionError raises
+	]
+	where
+		def noRaises () =
+			try raise :AssertionError "should be rescued"
+			rescue e e == :AssertionError;
+		def raises () = raise :AssertionError "Test";
+	end)
 
-let exception_test =
-	try
-		raise :AssertionError "should be rescued"
-	rescue e
-		assert "Should be an assertion error" (e == :AssertionError)
+let listTests = Test.test "List tests " (fn t ->
+	[ t.eq 12 xs
+	, t.eq [] []
+	, t.eq 1 (List.head [1, 2, 3])
+	, t.eq [2, 3] (List.tail [1, 2, 3])
+	]
+	where
+		let xs = [1, 2, 3]
+			|> List.map (fn i -> i * 2)
+			|> List.map (fn i -> i + 1)
+			|> List.filter (fn i -> i != 3)
+			|> List.fold (fn acc x -> acc + x) 0;
+	end)
 
-let list_test =
-	[1, 2, 3]
-	|> List.map (fn i -> i * 2)
-	|> List.map (fn i -> i + 1)
-	|> List.filter (fn i -> i != 3)
-	|> List.fold (fn acc x -> acc + x) 0
-	|> (fn x -> x == 12)
-	|> assert "List tests failed"
+let tailCallTest = Test.test "Tail call test" (fn t ->
+	[ t.eq "Done" (tailcall 100000 nil)
+	]
+	where
+		def tailcall counter _ =
+			match counter with
+			| _ if counter > 0 -> =>tailcall (counter - 1) nil
+			| _ -> "Done";
+	end)
 
-def tailcall counter _ =
-	match counter with
-	| _ if counter > 0 -> =>tailcall (counter - 1) nil
-	| _ -> "Done"
-
-assert "Tailcall test failed" (tailcall 10 nil == "Done")
-
-def partial a b c d = a * b - c * d
-
-let ops_tests =
-	let
-		tests = [
-			partial 1 2 3 4 == -10,
-			(partial 1) 2 3 4 == -10,
-			(partial 1 2) 3 4 == -10,
-			(partial 1 2 3) 4 == -10,
-			((partial 1) 2 3) 4 == -10,
-			(((partial 1) 2) 3) 4 == -10,
-			((partial 1) 2 3) 4 == -10,
-		];
-	in
-		List.map (assert "Partial function test failed") tests
+let partialTests = Test.test "Partial application test" (fn t ->
+	[ t.eq (-10) (partial 1 2 3 4)
+	, t.eq (-10) ((partial 1) 2 3 4)
+	, t.eq (-10) ((partial 1 2) 3 4)
+	, t.eq (-10) ((partial 1 2 3) 4)
+	, t.eq (-10) (((partial 1) 2 3) 4)
+	, t.eq (-10) ((((partial 1) 2) 3) 4)
+	, t.eq (-10) (((partial 1) 2 3) 4)
+	]
+	where
+		def partial a b c d = a * b - c * d;
+	end)
 
 
 let collect =
@@ -93,38 +139,36 @@ def numeric? chr =
 	Str.ord chr >= 48 && Str.ord chr <= 57 || chr == "."
 
 type Token
-	= add
-	| sub
-	| mul
-	| div
-	| lpr
-	| rpr
-	| num n
+	= Add
+	| Sub
+	| Mul
+	| Div
+	| Lpr
+	| Rpr
+	| Num n
 with
 	def fromCharList str =
 		match str with
-		| "+" :: rest -> (Token.add, rest)
-		| "-" :: rest -> (Token.sub, rest)
-		| "*" :: rest -> (Token.mul, rest)
-		| "/" :: rest -> (Token.div, rest)
-		| "(" :: rest -> (Token.lpr, rest)
-		| ")" :: rest -> (Token.rpr, rest)
+		| "+" :: rest -> (Token.Add, rest)
+		| "-" :: rest -> (Token.Sub, rest)
+		| "*" :: rest -> (Token.Mul, rest)
+		| "/" :: rest -> (Token.Div, rest)
+		| "(" :: rest -> (Token.Lpr, rest)
+		| ")" :: rest -> (Token.Rpr, rest)
 		| chr :: _ if numeric? chr ->
-			def reducer chr (cond, number) =
-				if cond && numeric? chr
-				then (cond, (chr :: number))
-				else (false, number)
-			in
 			let
 				(_, number) = List.fold reducer (true, []) str;
 			in
-				(
-					Token.num (num (collect (List.rev number))),
-					List.drop (List.len number) str
-				)
+				(Token.Num (num (collect number)), List.drop (List.len number) str)
 
 		| chr :: rest if chr == "\n" || chr == "\t" || chr == " " ->
 			Token.fromCharList rest
+		where
+			def reducer chr (cond, number) =
+				if cond && numeric? chr
+				then (cond, (chr :: number))
+				else (false, number);
+		end
 end
 
 def lex input =
@@ -133,11 +177,11 @@ def lex input =
 	| (token, rest) -> token :: lex rest
 
 type Ast
-	= add l r
-	| sub l r
-	| mul l r
-	| div l r
-	| lit x
+	= Add l r
+	| Sub l r
+	| Mul l r
+	| Div l r
+	| Lit x
 with
 	def parse xs =
 		let
@@ -152,16 +196,16 @@ with
 			(left, rest) = Ast.fact xs;
 		in
 			match rest with
-			| Token.add :: rest' ->
+			| Token.Add :: rest' ->
 				let
 					(right, rest'') = Ast.term rest';
 				in
-					(Ast.add left right, rest'')
-			| Token.sub :: rest' ->
+					(Ast.Add left right, rest'')
+			| Token.Sub :: rest' ->
 				let
 					(right, rest'') = Ast.term rest';
 				in
-					(Ast.sub left right, rest'')
+					(Ast.Sub left right, rest'')
 			| _ -> (left, rest)
 
 	def fact xs =
@@ -169,63 +213,67 @@ with
 			(left, rest) = Ast.prim xs;
 		in
 			match rest with
-			| Token.mul :: rest' ->
+			| Token.Mul :: rest' ->
 				let
 					(right, rest'') = Ast.fact rest';
 				in
-					(Ast.mul left right, rest'')
-			| Token.div :: rest' ->
+					(Ast.Mul left right, rest'')
+			| Token.Div :: rest' ->
 				let
 					(right, rest'') = Ast.fact rest';
 				in
-					(Ast.div left right, rest'')
+					(Ast.Div left right, rest'')
 			| _ -> (left, rest)
 
 	def prim xs =
 		match xs with
-		| Token.num num :: xs' -> (Ast.lit num, xs')
-		| Token.lpr :: xs' ->
+		| Token.Num num :: xs' -> (Ast.Lit num, xs')
+		| Token.Lpr :: xs' ->
 			let
 				(body, rest) = Ast.expr xs';
-				Token.rpr :: rest' = rest;
+				Token.Rpr :: rest' = rest;
 			in
 				(body, rest')
-		| Token.sub :: xs' ->
+		| Token.Sub :: xs' ->
 			let
 				(num, rest) = Ast.prim xs';
 			in
-				(Ast.mul (Ast.lit (-1)) num, rest)
+				(Ast.Mul (Ast.Lit (-1)) num, rest)
 end
 
 def eval expr =
 	match expr with
-	| Ast.add l r -> eval l + eval r
-	| Ast.sub l r -> eval l - eval r
-	| Ast.mul l r -> eval l * eval r
-	| Ast.div l r -> eval l / eval r
-	| Ast.lit n -> n
+	| Ast.Add l r -> eval l + eval r
+	| Ast.Sub l r -> eval l - eval r
+	| Ast.Mul l r -> eval l * eval r
+	| Ast.Div l r -> eval l / eval r
+	| Ast.Lit n -> n
 
 def concat ys xs =
-	def go self acc ys =
+	def go acc ys =
 		match ys with
 		| [] -> acc
-		| y :: ys' -> =>self self (y :: acc) ys'
-	in go go xs (List.rev ys)
+		| y :: ys' -> =>go (y :: acc) ys'
+	in go xs (List.rev ys)
 
-let _ =
-	do concat [1,2,3] [4,5,6]
-		|> fn r -> r == [1,2,3,4,5,6]
-		|> assert "Concat test failed";
-	do Str.toList "-1 + 2 * 3 - 4 / 5"
+let concatTests = Test.test "Concatenation test" (fn t ->
+	[ t.eq [1,2,3,4,5,6] (concat [1,2,3] [4,5,6])
+	])
+
+let calculatorTests = Test.test "Calculator test" (fn t ->
+	[ Str.toList "-1 + 2 * 3 - 4 / 5"
 		|> lex
 		|> Ast.parse
 		|> eval
-		|> fn r -> r == 4.2
-		|> assert "Calculator test failed";
-	do match (Result.ok 10) with
-		| Result.ok 10 -> ()
-		| _ -> assert "Result (ok) test failed!" false;
-	do match (Result.fail 10) with
-		| Result.fail 10 -> ()
-		| Result.ok 10 -> assert "Result (err) test failed!" false;
-	println "Everything is alright!"
+		|> t.eq 4.2
+	])
+
+let _ = List.map Test.run
+	[ operatorTests
+	, typeTests
+	, exceptionTests
+	, listTests
+	, partialTests
+	, concatTests
+	, calculatorTests
+	]
