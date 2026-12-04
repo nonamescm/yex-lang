@@ -1,7 +1,7 @@
 def assert message condition =
 	if !condition
-		then raise :AssertionError message
-		else nil
+	then raise :AssertionError message
+	else nil
 
 type Test = Test name f with
 	def should msg cond =
