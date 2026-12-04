@@ -13,7 +13,7 @@ fn eval_file(file: &str) {
         exit(1);
     };
 
-    let (bt, ct) = match front::parse(file) {
+    let (bt, ct) = match front::parse(file, vec![]) {
         Ok(res) => res,
         Err(e) => {
             eprintln!("{e}");
@@ -69,11 +69,12 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
         }
 
         repl.add_history_entry(&line);
+        let mut constants = vec![];
 
         if line.starts_with("def") || line.starts_with("let") || line.starts_with("type") {
-            match front::parse(line) {
-                Ok((mut bt, ct)) => {
-                    patch_bytecode(&mut bt, vm.constants.len());
+            match front::parse(line, constants.clone()) {
+                Ok((bt, ct)) => {
+                    constants.extend(ct.clone());
                     vm.constants.extend(ct);
                     vm.run(bt).unwrap_or_else(|e| println!("{e}"));
                     println!("{}", vm.pop_last());
@@ -83,9 +84,9 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
                 }
             }
         } else {
-            match front::parse_expr(line) {
+            match front::parse_expr(line, constants.clone()) {
                 Ok((mut bt, ct)) => {
-                    patch_bytecode(&mut bt, vm.constants.len());
+                    constants.extend(ct.clone());
                     vm.constants.extend(ct);
                     vm.run(bt).unwrap_or_else(|e| println!("{e}"));
                     println!("{}", vm.pop_last());
@@ -100,6 +101,7 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn test_yex_file() {
     use std::path::Path;
     if Path::new("../tests.yex").exists() {

@@ -15,7 +15,7 @@ pub mod symbol;
 pub mod tuple;
 pub mod yexmodule;
 
-use crate::{VirtualMachine, error::InterpretResult, gc::GcRef, raise};
+use crate::{FnKind, VirtualMachine, debug, error::InterpretResult, gc::GcRef, raise};
 
 use fun::Fn;
 use list::List;
@@ -100,12 +100,12 @@ impl From<List> for Value {
 
 impl From<Fn> for Value {
     fn from(f: Fn) -> Self {
-        Value::Fn(GcRef::new(f))
+        Value::Fn(f)
     }
 }
 
 /// Immediate values that can be consumed
-#[derive(Debug, PartialEq, Default)]
+#[derive(Debug, PartialEq, Default, Copy, Clone)]
 pub enum Value {
     /// float-precision numbers
     Num(f64),
@@ -116,7 +116,7 @@ pub enum Value {
     /// Booleans
     Bool(bool),
     /// Fnctions
-    Fn(GcRef<Fn>),
+    Fn(Fn),
     /// Yex lists
     List(List),
     /// Yex user-defined types
@@ -128,31 +128,10 @@ pub enum Value {
     /// FFI User Data
     UserData(UserData),
     /// External Libraries
-    FFI(Ffi),
+    FFI(GcRef<Ffi>),
     /// null
     #[default]
     Nil,
-}
-
-impl Clone for Value {
-    fn clone(&self) -> Self {
-        use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
-
-        match self {
-            List(xs) => List(xs.clone()),
-            Str(str) => Str(GcRef::clone(str)),
-            Fn(f) => Fn(GcRef::clone(f)),
-            Bool(b) => Bool(*b),
-            Num(n) => Num(*n),
-            Sym(s) => Sym(*s),
-            Module(t) => Module(t.clone()),
-            Tuple(t) => Tuple(t.clone()),
-            FFI(f) => FFI(f.clone()),
-            UserData(u) => UserData(u.clone()),
-            Tagged(m, s, t) => Tagged(m.clone(), *s, t.clone()),
-            Nil => Nil,
-        }
-    }
 }
 
 impl Value {
@@ -216,7 +195,7 @@ impl Value {
         use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
 
         match self {
-            Module(t) | Tagged(t, _, _) => return t.clone(),
+            Module(t) | Tagged(t, _, _) => return *t,
             _ => {}
         }
 
@@ -234,6 +213,62 @@ impl Value {
         };
 
         GcRef::new(ty)
+    }
+
+    pub fn mark_children(&mut self) {
+        match self {
+            Value::Nil | Value::Num(_) | Value::Bool(_) | Value::Sym(_) => {}
+            Value::Str(s) => {
+                s.mark();
+            }
+            Value::List(xs) => xs.mark_children(),
+            Value::Fn(f) => {
+                debug!(
+                    "(fn address = {:?}) (arg address = {:p}) Args: {:?}",
+                    f.body, f.args.inner, &*f.args
+                );
+                for mut arg in f.args.iter().cloned() {
+                    arg.mark_children();
+                }
+                f.args.mark();
+                if let FnKind::Bytecode(mut code) = f.body {
+                    debug!("MARKING FUNCTION BYTECODE :: {:#?}", code);
+                    code.mark();
+                }
+            }
+            Value::Tuple(tuple) => {
+                tuple.0.mark();
+
+                for value in tuple.0.iter() {
+                    let mut value = *value;
+                    value.mark_children();
+                }
+            }
+            Value::Tagged(module, _, tuple) => {
+                module.mark();
+                tuple.0.mark();
+
+                for value in tuple.0.iter() {
+                    let mut value = *value;
+                    value.mark_children();
+                }
+            }
+
+            Value::Module(m) => {
+                m.mark();
+                for (_, mut value) in m.as_ref().fields.iter() {
+                    value.mark_children();
+                }
+            }
+
+            Value::FFI(f) => {
+                f.mark();
+            }
+
+            Value::UserData(u) => {
+                u.0.mark();
+            }
+        }
     }
 }
 
@@ -379,13 +414,13 @@ impl_get!(String: Str (s) => s.to_string());
 impl_get!(f64: Num);
 impl_get!(bool: Bool);
 impl_get!(GcRef<YexModule>: Module);
-impl_get!(GcRef<Fn>: Fn);
+impl_get!(Fn: Fn);
 impl_get!(Symbol: Sym(s) => s.0);
 impl_get!(List: List);
-impl_get!(Ffi: FFI);
+impl_get!(GcRef<Ffi>: FFI);
 impl_get!(UserData: UserData);
 impl_get!(Tuple: Tuple);
-impl_get!((GcRef<YexModule>, Symbol, Tuple): Tagged(m, s, t) => (m.clone(), *s, t.clone()));
+impl_get!((GcRef<YexModule>, Symbol, Tuple): Tagged(m, s, t) => (*m, *s, *t));
 impl_get!(usize: Num(n) => {
     if n.fract() != 0.0 || n.is_nan() || n.is_infinite() || *n < 0.0 {
         return crate::raise!(ValueError, "Expected a positive integer, got '{}'", n);

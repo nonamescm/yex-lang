@@ -2,13 +2,13 @@ pub mod methods;
 
 use crate::{Value, gc::GcRef};
 
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 /// A yex tuple
-pub struct Tuple(pub GcRef<Box<[Value]>>);
+pub struct Tuple(pub GcRef<[Value]>);
 
 impl From<Vec<Value>> for Tuple {
     fn from(vec: Vec<Value>) -> Self {
-        Tuple(GcRef::new(vec.into_boxed_slice()))
+        Tuple(GcRef::from_vec(vec))
     }
 }
 
@@ -23,6 +23,13 @@ impl Tuple {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub fn mark(&mut self) {
+        for mut value in self.0.iter().cloned() {
+            value.mark_children();
+        }
+        self.0.mark();
     }
 }
 

@@ -1,7 +1,7 @@
 use std::any::Any;
 
 use crate::gc::GcRef;
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct UserData(pub GcRef<Box<dyn Any>>);
 impl UserData {
     pub fn new<T>(val: T) -> Self

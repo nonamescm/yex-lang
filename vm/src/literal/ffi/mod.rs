@@ -24,9 +24,9 @@ impl Ffi {
     /// # SAFETY:
     ///   This depends on safety of `dlopen`.
     pub(crate) unsafe fn open(path: String) -> Result<Self, dlopen::Error> {
-        let module: Container<Api> = unsafe { Container::load(&path)? };
+        let _module: Container<Api> = unsafe { Container::load(&path)? };
         Ok(Self {
-            module: GcRef::new(module),
+            module: unreachable!(),
             table: None,
             path,
         })

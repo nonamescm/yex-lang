@@ -1,8 +1,7 @@
 use std::{borrow::Borrow, collections::HashMap};
 
 use vm::{
-    Bytecode, EnvTable, Fn, FnKind, List, OpCode, OpCodeMetadata, Symbol, Value, YexModule,
-    gc::GcRef, stackvec,
+    Bytecode, EnvTable, Fn, FnKind, List, OpCode, OpCodeMetadata, Symbol, Value, YexModule, gc::GcRef,
 };
 
 use crate::parser::ast::{
@@ -34,10 +33,17 @@ impl Compiler {
         Compiler::default()
     }
 
+    pub fn with_constants(constants: Vec<Value>) -> Self {
+        Self { constants, ..Default::default() }
+    }
+
     pub fn compile_expr(mut self, expr: &Expr) -> (Bytecode, Vec<Value>) {
         self.scope_stack.push(Scope::new());
         self.expr(expr);
-        (self.scope_stack.pop().unwrap().opcodes, self.constants)
+        (
+            GcRef::from_vec(self.scope_stack.pop().unwrap().opcodes),
+            self.constants,
+        )
     }
 
     fn scope_mut(&mut self) -> &mut Scope {
@@ -366,7 +372,7 @@ impl Compiler {
         }
     }
 
-    fn lambda_expr(&mut self, name: Option<Symbol>, lambda: &Lambda, loc: &Location) -> GcRef<Fn> {
+    fn lambda_expr(&mut self, name: Option<Symbol>, lambda: &Lambda, loc: &Location) -> Fn {
         // creates the lambda scope
         self.scope_stack.push(Scope::new());
 
@@ -455,13 +461,13 @@ impl Compiler {
         }
 
         // convert it to a `Fn` struct
-        let func = GcRef::new(Fn {
-            body: GcRef::new(FnKind::Bytecode(opcodes)),
+        let func = Fn {
+            body: FnKind::Bytecode(GcRef::from_vec(opcodes)),
             arity: lambda.args.len(),
-            args: stackvec![],
-        });
+            args: GcRef::from_vec(Vec::new()),
+        };
 
-        self.emit_const(Value::Fn(func.clone()));
+        self.emit_const(Value::Fn(func));
 
         // push the function onto the stack
         func
@@ -794,9 +800,9 @@ impl Compiler {
             let Scope { opcodes, .. } = self.scope_stack.pop().unwrap();
 
             let constructor = Fn {
-                body: GcRef::new(FnKind::Bytecode(opcodes)),
+                body: FnKind::Bytecode(GcRef::from_vec(opcodes)),
                 arity: args.len(),
-                args: stackvec![],
+                args: GcRef::from_vec(vec![]),
             };
 
             table.insert(
@@ -807,13 +813,11 @@ impl Compiler {
 
         let mut type_ = GcRef::new(YexModule::new(*decl, table));
         for (path, entry) in patch_list {
-            unsafe {
-                let clone = type_.clone();
-                type_
-                    .mut_ref()
-                    .fields
-                    .insert(entry, Value::Tagged(clone, *path, vec![].into()));
-            }
+            let clone = type_;
+            type_
+                .as_mut()
+                .fields
+                .insert(entry, Value::Tagged(clone, *path, vec![].into()));
         }
 
         self.constants[index] = Value::Module(type_);
@@ -821,11 +825,14 @@ impl Compiler {
         self.emit_op(OpCode::Savg(*decl), loc);
     }
 
-    pub fn compile_stmts(mut self, stmts: &[Stmt]) -> (Vec<OpCodeMetadata>, Vec<Value>) {
+    pub fn compile_stmts(mut self, stmts: &[Stmt]) -> (Bytecode, Vec<Value>) {
         self.scope_stack.push(Scope::new());
         for stmt in stmts {
             self.stmt(stmt);
         }
-        (self.scope_stack.pop().unwrap().opcodes, self.constants)
+        (
+            GcRef::from_vec(self.scope_stack.pop().unwrap().opcodes),
+            self.constants,
+        )
     }
 }

@@ -3,6 +3,7 @@ use std::{
     ops::Deref,
 };
 
+#[repr(C)]
 /// A wrapper around an array armazenated on the stack
 pub struct StackVec<T, const S: usize> {
     len: usize,
@@ -50,6 +51,12 @@ impl<T, const S: usize> StackVec<T, S> {
     #[track_caller]
     /// Returns an iterator of mutable references to the elements
     pub fn iter_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut T> {
+        assert!(
+            self.len <= S,
+            "StackVec corrupted: len={}, capacity={}",
+            self.len,
+            S
+        );
         self.array[0..self.len]
             .iter_mut()
             .map(|it| unsafe { it.assume_init_mut() })
@@ -58,6 +65,12 @@ impl<T, const S: usize> StackVec<T, S> {
     #[track_caller]
     /// Returns an iterator of references to the elements
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> {
+        assert!(
+            self.len <= S,
+            "StackVec corrupted: len={}, capacity={}",
+            self.len,
+            S,
+        );
         self.array[0..self.len]
             .iter()
             .map(|it| unsafe { it.assume_init_ref() })
@@ -129,6 +142,9 @@ impl<T, const S: usize> StackVec<T, S> {
 
 impl<T: std::fmt::Debug, const S: usize> std::fmt::Debug for StackVec<T, S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.is_empty() {
+            return write!(f, "[]");
+        }
         writeln!(f, "[")?;
         for value in self.iter() {
             let fmt = format!("{value:#?}");
@@ -198,7 +214,7 @@ macro_rules! stackvec {
     };
 
     () => {
-        $crate::StackVec::new()
+        GcRef::new($crate::StackVec::new())
     };
 
     ($($elems: expr),*) => {{
@@ -206,7 +222,7 @@ macro_rules! stackvec {
         $({
             stackvec.push($elems)
         });*
-        stackvec
+        GcRef::new(stackvec)
     }}
 }
 

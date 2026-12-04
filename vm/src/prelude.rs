@@ -18,26 +18,26 @@ macro_rules! insert_fn {
     ($table:ident, $name: expr, $fn: expr, $arity:expr) => {
         $table.insert(
             $crate::Symbol::new($name),
-            $crate::literal::Value::Fn($crate::gc::GcRef::new($crate::literal::fun::Fn {
+            $crate::literal::Value::Fn($crate::literal::fun::Fn {
                 arity: $arity,
-                body: $crate::gc::GcRef::new($crate::literal::fun::FnKind::Native(|_, it| {
+                body: $crate::literal::fun::FnKind::Native(|_, it| {
                     $fn(&*it)
-                })),
-                args: $crate::StackVec::new(),
-            })),
+                }),
+                args: GcRef::from_vec(Vec::new()),
+            }),
         )
     };
 
     (:vm $table:ident, $name: expr, $fn: expr, $arity:expr) => {
         $table.insert(
             $crate::Symbol::new($name),
-            $crate::literal::Value::Fn($crate::gc::GcRef::new($crate::literal::fun::Fn {
+            $crate::literal::Value::Fn($crate::literal::fun::Fn {
                 arity: $arity,
-                body: $crate::gc::GcRef::new($crate::literal::fun::FnKind::Native(|vm, it| {
+                body: $crate::literal::fun::FnKind::Native(|vm, it| {
                     $fn(unsafe { vm.as_mut().unwrap() }, &*it)
-                })),
-                args: $crate::StackVec::new(),
-            })),
+                }),
+                args: GcRef::from_vec(Vec::new()),
+            }),
         )
     };
 }

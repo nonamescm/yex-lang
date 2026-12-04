@@ -3,14 +3,14 @@ use crate::{Symbol, Tuple, Value, VirtualMachine, YexModule, error::InterpretRes
 #[must_use]
 pub fn ok(args: Vec<Value>) -> Value {
     let this: GcRef<YexModule> = GcRef::new(YexModule::default());
-    let tup = Tuple(GcRef::new(args.into_boxed_slice()));
+    let tup = Tuple(GcRef::from_vec(args));
     Value::Tagged(this, Symbol::from("Result.ok"), tup)
 }
 
 #[must_use]
 pub fn fail(args: Vec<Value>) -> Value {
     let this: GcRef<YexModule> = GcRef::new(YexModule::default());
-    let tup = Tuple(GcRef::new(args.into_boxed_slice()));
+    let tup = Tuple(GcRef::from_vec(args));
     Value::Tagged(this, Symbol::from("Result.fail"), tup)
 }
 

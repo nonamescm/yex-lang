@@ -139,7 +139,7 @@ impl EnvTable {
         unsafe {
             let (entry, init) = Self::find_entry(self.entries, self.capacity, key);
             if init {
-                Some((*entry).value.clone())
+                Some((*entry).value)
             } else {
                 None
             }
@@ -165,7 +165,7 @@ impl EnvTable {
             slice::from_raw_parts(self.entries, self.capacity)
                 .iter()
                 .filter(|it| it.key.is_some())
-                .map(|it| (it.key.unwrap(), it.value.clone()))
+                .map(|it| (it.key.unwrap(), it.value))
         }
     }
 }

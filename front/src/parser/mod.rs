@@ -1071,50 +1071,50 @@ impl Parser {
 
 #[test]
 fn parse_fn() {
-    crate::parse_expr("fn arg -> 10").unwrap();
+    crate::parse_expr("fn arg -> 10", vec![]).unwrap();
 }
 
 #[test]
 fn parse_fn_err_no_pattern() {
-    assert!(crate::parse_expr("fn -> 20").is_err());
+    assert!(crate::parse_expr("fn -> 20", vec![]).is_err());
 }
 
 #[test]
 fn parse_fn_err_no_expr() {
-    assert!(crate::parse_expr("fn arg -> ").is_err());
+    assert!(crate::parse_expr("fn arg -> ", vec![]).is_err());
 }
 
 #[test]
 fn parse_local_let() {
-    assert!(crate::parse_expr("let x = 10; in x").is_ok());
+    assert!(crate::parse_expr("let x = 10; in x", vec![]).is_ok());
 }
 
 #[test]
 fn parse_tuple() {
-    assert!(crate::parse_expr("(1, 2, 3)").is_ok());
+    assert!(crate::parse_expr("(1, 2, 3)", vec![]).is_ok());
 }
 
 #[test]
 fn parse_global_def() {
-    assert!(crate::parse("def c a b = a + b").is_ok());
+    assert!(crate::parse("def c a b = a + b", vec![]).is_ok());
 }
 
 #[test]
 fn parse_global_let() {
-    assert!(crate::parse("let a = 10").is_ok());
+    assert!(crate::parse("let a = 10", vec![]).is_ok());
 }
 
 #[test]
 fn parse_codition_or() {
-    assert!(crate::parse_expr("2 || 2").is_ok())
+    assert!(crate::parse_expr("2 || 2", vec![]).is_ok())
 }
 
 #[test]
 fn parse_codition_and() {
-    assert!(crate::parse_expr("2 && 2").is_ok())
+    assert!(crate::parse_expr("2 && 2", vec![]).is_ok())
 }
 
 #[test]
 fn parse_list() {
-    assert!(crate::parse_expr("[1, 2, 3]").is_ok());
+    assert!(crate::parse_expr("[1, 2, 3]", vec![]).is_ok());
 }

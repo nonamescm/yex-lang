@@ -1,4 +1,4 @@
-use crate::{Symbol, Value, env::EnvTable, gc::GcRef, literal};
+use crate::{Symbol, Value, env::EnvTable, literal};
 
 use super::{fun::Fn, list, str, tuple};
 
@@ -38,7 +38,7 @@ macro_rules! fields {
         $(
             $methods.insert(
                 $crate::literal::Symbol::from(stringify!($name)),
-                $crate::literal::Value::Fn($crate::gc::GcRef::new($crate::literal::fun::Fn::new_native($arg_count, $func))),
+                $crate::literal::Value::Fn($crate::literal::fun::Fn::new_native($arg_count, $func)),
             );
          )*
     };}
@@ -57,72 +57,72 @@ impl YexModule {
 
         methods.insert(
             Symbol::from("head"),
-            Value::Fn(GcRef::new(Fn::new_native(1, list::methods::head))),
+            Value::Fn(Fn::new_native(1, list::methods::head)),
         );
 
         methods.insert(
             Symbol::from("tail"),
-            Value::Fn(GcRef::new(Fn::new_native(1, list::methods::tail))),
+            Value::Fn(Fn::new_native(1, list::methods::tail)),
         );
 
         methods.insert(
             Symbol::from("map"),
-            Value::Fn(GcRef::new(Fn::new_native(2, list::methods::map))),
+            Value::Fn(Fn::new_native(2, list::methods::map)),
         );
 
         methods.insert(
             Symbol::from("filter"),
-            Value::Fn(GcRef::new(Fn::new_native(2, list::methods::filter))),
+            Value::Fn(Fn::new_native(2, list::methods::filter)),
         );
 
         methods.insert(
             Symbol::from("fold"),
-            Value::Fn(GcRef::new(Fn::new_native(3, list::methods::fold))),
+            Value::Fn(Fn::new_native(3, list::methods::fold)),
         );
 
         methods.insert(
             Symbol::from("rev"),
-            Value::Fn(GcRef::new(Fn::new_native(1, list::methods::rev))),
+            Value::Fn(Fn::new_native(1, list::methods::rev)),
         );
 
         methods.insert(
             Symbol::from("get"),
-            Value::Fn(GcRef::new(Fn::new_native(2, list::methods::get))),
+            Value::Fn(Fn::new_native(2, list::methods::get)),
         );
 
         methods.insert(
             Symbol::new("drop"),
-            Value::Fn(GcRef::new(Fn::new_native(2, list::methods::drop))),
+            Value::Fn(Fn::new_native(2, list::methods::drop)),
         );
 
         methods.insert(
             Symbol::new("join"),
-            Value::Fn(GcRef::new(Fn::new_native(2, list::methods::join))),
+            Value::Fn(Fn::new_native(2, list::methods::join)),
         );
 
         methods.insert(
             Symbol::from("find"),
-            Value::Fn(GcRef::new(Fn::new_native(2, list::methods::find))),
+            Value::Fn(Fn::new_native(2, list::methods::find)),
         );
 
         methods.insert(
             Symbol::from("len"),
-            Value::Fn(GcRef::new(Fn::new_native(1, list::methods::len))),
+            Value::Fn(Fn::new_native(1, list::methods::len)),
         );
 
         methods.insert(
             Symbol::from("new"),
-            Value::Fn(GcRef::new(Fn::new_native(0, list::methods::new))),
+            Value::Fn(Fn::new_native(0, list::methods::new)),
         );
 
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, list::methods::show))),
+            Value::Fn(Fn::new_native(1, list::methods::show)),
         );
 
         methods.insert(
             Symbol::from("toList"),
-            Value::Fn(GcRef::new(Fn::new_native(1, list::methods::to_list))),
+            Value::Fn(Fn::new_native(1, list::methods::to_list)),
         );
 
         Self::new(Symbol::from("List"), methods)
@@ -135,17 +135,17 @@ impl YexModule {
 
         methods.insert(
             Symbol::from("get"),
-            Value::Fn(GcRef::new(Fn::new_native(2, tuple::methods::get))),
+            Value::Fn(Fn::new_native(2, tuple::methods::get)),
         );
 
         methods.insert(
             Symbol::from("new"),
-            Value::Fn(GcRef::new(Fn::new_native(0, tuple::methods::new))),
+            Value::Fn(Fn::new_native(0, tuple::methods::new)),
         );
 
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, tuple::methods::show))),
+            Value::Fn(Fn::new_native(1, tuple::methods::show)),
         );
 
         Self::new(Symbol::from("Tuple"), methods)
@@ -158,9 +158,9 @@ impl YexModule {
 
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, |vm, x| {
+            Value::Fn(Fn::new_native(1, |vm, x| {
                 super::show(vm, x).map(std::convert::Into::into)
-            }))),
+            })),
         );
 
         Self::new(Symbol::from("Num"), methods)
@@ -173,9 +173,9 @@ impl YexModule {
 
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, |vm, x| {
+            Value::Fn(Fn::new_native(1, |vm, x| {
                 super::show(vm, x).map(std::convert::Into::into)
-            }))),
+            })),
         );
 
         Self::new(Symbol::from("Sym"), methods)
@@ -188,44 +188,44 @@ impl YexModule {
 
         methods.insert(
             Symbol::new("get"),
-            Value::Fn(GcRef::new(Fn::new_native(2, str::methods::get))),
+            Value::Fn(Fn::new_native(2, str::methods::get)),
         );
 
         methods.insert(
             Symbol::new("split"),
-            Value::Fn(GcRef::new(Fn::new_native(2, str::methods::split))),
+            Value::Fn(Fn::new_native(2, str::methods::split)),
         );
 
         methods.insert(
             Symbol::new("toList"),
-            Value::Fn(GcRef::new(Fn::new_native(1, str::methods::chars))),
+            Value::Fn(Fn::new_native(1, str::methods::chars)),
         );
 
         methods.insert(
             Symbol::new("len"),
-            Value::Fn(GcRef::new(Fn::new_native(1, str::methods::len))),
+            Value::Fn(Fn::new_native(1, str::methods::len)),
         );
 
         methods.insert(
             Symbol::new("new"),
-            Value::Fn(GcRef::new(Fn::new_native(0, str::methods::new))),
+            Value::Fn(Fn::new_native(0, str::methods::new)),
         );
 
         methods.insert(
             Symbol::new("ord"),
-            Value::Fn(GcRef::new(Fn::new_native(1, str::methods::ord))),
+            Value::Fn(Fn::new_native(1, str::methods::ord)),
         );
 
         methods.insert(
             Symbol::new("chr"),
-            Value::Fn(GcRef::new(Fn::new_native(1, str::methods::chr))),
+            Value::Fn(Fn::new_native(1, str::methods::chr)),
         );
 
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, |vm, x| {
+            Value::Fn(Fn::new_native(1, |vm, x| {
                 super::show(vm, x).map(std::convert::Into::into)
-            }))),
+            })),
         );
 
         Self::new(Symbol::from("Str"), methods)
@@ -238,9 +238,9 @@ impl YexModule {
 
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, |vm, x| {
+            Value::Fn(Fn::new_native(1, |vm, x| {
                 super::show(vm, x).map(std::convert::Into::into)
-            }))),
+            })),
         );
 
         Self::new(Symbol::from("Bool"), methods)
@@ -253,9 +253,9 @@ impl YexModule {
 
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, |vm, x| {
+            Value::Fn(Fn::new_native(1, |vm, x| {
                 super::show(vm, x).map(std::convert::Into::into)
-            }))),
+            })),
         );
 
         Self::new(Symbol::from("Fn"), methods)
@@ -270,9 +270,9 @@ impl YexModule {
         }, methods);
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, |vm, x| {
+            Value::Fn(Fn::new_native(1, |vm, x| {
                 super::show(vm, x).map(std::convert::Into::into)
-            }))),
+            })),
         );
         Self::new(Symbol::from("Result"), methods)
     }
@@ -293,9 +293,9 @@ impl YexModule {
 
         methods.insert(
             Symbol::from("show"),
-            Value::Fn(GcRef::new(Fn::new_native(1, |vm, x| {
+            Value::Fn(Fn::new_native(1, |vm, x| {
                 super::show(vm, x).map(std::convert::Into::into)
-            }))),
+            })),
         );
 
         Self::new(Symbol::from("Nil"), methods)

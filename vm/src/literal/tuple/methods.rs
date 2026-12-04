@@ -12,7 +12,7 @@ pub fn get(_: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value> {
     let tup: Tuple = args[1].get()?;
     let idx: usize = args[0].get()?;
 
-    Ok(tup.0.get(idx).cloned().unwrap_or_else(nil))
+    Ok(tup.0.get(idx).copied().unwrap_or_else(nil))
 }
 
 pub fn show(vm: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value> {
@@ -21,7 +21,7 @@ pub fn show(vm: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value>
     let mut s = String::from('(');
 
     for x in xs.0.iter() {
-        write!(s, "{}, ", super::super::show(vm, vec![x.clone()])?).unwrap();
+        write!(s, "{}, ", super::super::show(vm, vec![*x])?).unwrap();
     }
 
     if !xs.0.is_empty() {

@@ -6,12 +6,12 @@ use crate::{
 };
 
 type Link = Option<GcRef<Node>>;
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Copy)]
 /// Yex lists implementation
 pub struct List {
     head: Link,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Copy)]
 pub struct Node {
     elem: Value,
     next: Link,
@@ -35,7 +35,7 @@ impl List {
     pub fn prepend(&self, elem: Value) -> Self {
         let node = GcRef::new(Node {
             elem,
-            next: self.head.clone(),
+            next: self.head,
         });
         Self { head: Some(node) }
     }
@@ -43,18 +43,14 @@ impl List {
     /// Returns the list tail
     #[must_use]
     pub fn tail(&self) -> Self {
-        let tail = self
-            .head
-            .as_ref()
-            .map(|node| node.next.clone())
-            .unwrap_or_default();
+        let tail = self.head.as_ref().map_or_default(|node| node.next);
         Self { head: tail }
     }
 
     /// Returns the current element
     #[must_use]
     pub fn head(&self) -> Option<Value> {
-        self.head.as_ref().map(|node| node.elem.clone())
+        self.head.as_ref().map(|node| node.elem)
     }
 
     /// Returns a index into the list
@@ -88,9 +84,9 @@ impl List {
     #[must_use]
     pub fn to_vec(&self) -> Vec<Value> {
         let mut vec = vec![];
-        let mut head = self.clone();
+        let mut head = *self;
         while head.head().is_some() {
-            vec.push(head.head().unwrap().clone());
+            vec.push(head.head().unwrap());
             head = head.tail();
         }
         vec
@@ -98,10 +94,8 @@ impl List {
 
     /// Iterate over all elements of `self`
     #[must_use]
-    pub fn iter(&self) -> Iter<'_> {
-        Iter {
-            next: self.head.as_deref(),
-        }
+    pub fn iter(&self) -> Iter {
+        Iter { next: self.head }
     }
 
     /// Reverses `self` without consuming it
@@ -110,7 +104,7 @@ impl List {
         let mut node = self.head.as_ref();
         let mut list = Self::new();
         while let Some(elem) = node {
-            list = list.prepend(elem.elem.clone());
+            list = list.prepend(elem.elem);
             node = elem.next.as_ref();
         }
         list
@@ -119,9 +113,9 @@ impl List {
     /// drop n items from Self
     #[must_use]
     pub fn drop(&self, mut len: usize) -> Self {
-        let mut head = self.head.clone();
+        let mut head = self.head;
         while len > 0 {
-            head = head.and_then(|node| node.next.clone());
+            head = head.and_then(|node| node.next);
             len -= 1;
         }
 
@@ -149,6 +143,20 @@ impl List {
 
         str
     }
+
+    pub(crate) fn mark_children(&self) {
+        let mut current = self.head;
+
+        while let Some(mut node) = current {
+            if node.is_marked() {
+                break;
+            }
+
+            node.mark();
+            (*node).clone().elem.mark_children();
+            current = node.next;
+        }
+    }
 }
 
 impl std::fmt::Display for List {
@@ -165,16 +173,16 @@ impl std::fmt::Display for List {
     }
 }
 
-pub struct Iter<'a> {
-    next: Option<&'a Node>,
+pub struct Iter {
+    next: Option<GcRef<Node>>,
 }
 
-impl Iterator for Iter<'_> {
+impl Iterator for Iter {
     type Item = Value;
     fn next(&mut self) -> Option<Self::Item> {
         self.next.map(|node| {
-            self.next = node.next.as_deref();
-            node.elem.clone()
+            self.next = node.next;
+            node.elem
         })
     }
 }
@@ -189,9 +197,9 @@ impl FromIterator<Value> for List {
     }
 }
 
-impl<'a> IntoIterator for &'a List {
+impl IntoIterator for &List {
     type Item = Value;
-    type IntoIter = Iter<'a>;
+    type IntoIter = Iter;
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
