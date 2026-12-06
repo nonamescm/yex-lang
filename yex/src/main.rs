@@ -5,7 +5,7 @@ use std::{
     fs::{self, File},
     process::exit,
 };
-use vm::{OpCode, OpCodeMetadata, VirtualMachine};
+use vm::VirtualMachine;
 
 fn eval_file(file: &str) {
     let Ok(file) = fs::read_to_string(file) else {
@@ -30,28 +30,20 @@ fn eval_file(file: &str) {
     }
 }
 
-fn patch_bytecode(ops: &mut [OpCodeMetadata], old_len: usize) {
-    for op in ops.iter_mut() {
-        if let OpCode::Push(idx) = &mut op.opcode {
-            *idx += old_len;
-        }
-    }
-}
-
 fn start(args: impl Iterator<Item = String>) -> i32 {
+    if args.size_hint().0 > 1 {
+        for args in args.skip(1) {
+            eval_file(&args);
+        }
+        return 0;
+    }
+
     let mut repl = Editor::<()>::new();
 
     let path = format!("{}/.yex_history", std::env::var("HOME").unwrap());
     if repl.load_history(&path).is_err() {
         File::create(&path).ok();
         repl.load_history(&path).ok();
-    }
-
-    if args.size_hint().0 > 1 {
-        for args in args.skip(1) {
-            eval_file(&args);
-        }
-        return 0;
     }
 
     let mut vm = VirtualMachine::default();
@@ -77,7 +69,7 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
                     constants.extend(ct.clone());
                     vm.constants.extend(ct);
                     vm.run(bt).unwrap_or_else(|e| println!("{e}"));
-                    println!("{}", vm.pop_last());
+                    println!("{}", vm.pop());
                 }
                 Err(err) => {
                     eprintln!("{err}");
@@ -85,11 +77,11 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
             }
         } else {
             match front::parse_expr(line, constants.clone()) {
-                Ok((mut bt, ct)) => {
+                Ok((bt, ct)) => {
                     constants.extend(ct.clone());
                     vm.constants.extend(ct);
                     vm.run(bt).unwrap_or_else(|e| println!("{e}"));
-                    println!("{}", vm.pop_last());
+                    println!("{}", vm.pop());
                 }
                 Err(err) => {
                     eprintln!("{err}");

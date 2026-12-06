@@ -235,6 +235,7 @@ pub enum Literal {
     Str(String),
     Bool(bool),
     Sym(Symbol),
+    Char(char),
     Unit,
 }
 
@@ -246,6 +247,7 @@ impl PartialEq<Value> for Literal {
             (Literal::Bool(a), Value::Bool(b)) => a == b,
             (Literal::Sym(a), Value::Sym(b)) => *a == **b,
             (Literal::Unit, Value::Nil) => true,
+            (Literal::Char(c), Value::Char(d)) => c == d,
             _ => false,
         }
     }
@@ -254,6 +256,7 @@ impl PartialEq<Value> for Literal {
 impl From<Literal> for Value {
     fn from(lit: Literal) -> Value {
         match lit {
+            Literal::Char(c) => Value::Char(c),
             Literal::Num(n) => Value::Num(n),
             Literal::Str(s) => Value::Str(GcRef::new(s)),
             Literal::Bool(b) => Value::Bool(b),
@@ -270,6 +273,7 @@ pub struct Expr {
 }
 
 impl Expr {
+    #[must_use]
     pub fn new(kind: ExprKind, line: usize, column: usize) -> Self {
         Expr {
             kind,
@@ -277,10 +281,12 @@ impl Expr {
         }
     }
 
+    #[must_use]
     pub fn line(&self) -> usize {
         self.location.line
     }
 
+    #[must_use]
     pub fn column(&self) -> usize {
         self.location.column
     }
@@ -302,6 +308,7 @@ pub struct Stmt {
 }
 
 impl Stmt {
+    #[must_use]
     pub fn new(kind: StmtKind, line: usize, column: usize) -> Self {
         Stmt {
             kind,

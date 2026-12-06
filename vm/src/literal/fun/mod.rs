@@ -1,6 +1,7 @@
 use crate::{
     Bytecode, OpCodeMetadata, Value, VirtualMachine, debug, error::InterpretResult, gc::GcRef,
 };
+use std::{fmt, ptr};
 pub type NativeFn = fn(*mut VirtualMachine, Vec<Value>) -> InterpretResult<Value>;
 pub type FnArgs = [Value];
 
@@ -19,8 +20,8 @@ impl PartialEq for FnKind {
     fn eq(&self, other: &Self) -> bool {
         use FnKind::{Bytecode, Native};
         match (self, other) {
-            (Native(f), Native(g)) => std::ptr::fn_addr_eq(*f, *g),
-            (Bytecode(f), Bytecode(g)) => std::ptr::addr_eq(f.inner.as_ptr(), g.inner.as_ptr()),
+            (Native(f), Native(g)) => ptr::fn_addr_eq(*f, *g),
+            (Bytecode(f), Bytecode(g)) => ptr::addr_eq(f.inner(), g.inner()),
             _ => false,
         }
     }
@@ -87,8 +88,8 @@ impl Fn {
     }
 }
 
-impl std::fmt::Display for Fn {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Fn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "<fun({})>", self.arity)
     }
 }

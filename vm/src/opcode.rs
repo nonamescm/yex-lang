@@ -47,11 +47,6 @@ pub enum OpCode {
     /// The stack layout after running it: []
     Savg(Symbol),
 
-    /// Drops a variable, receives the index of the variable name in the constant table as argument
-    /// The stack layout before running this opcode: []
-    /// The stack layout after running it: []
-    Drop(usize),
-
     /// Jump if the value on the stack top is false, receives the jump address as argument
     /// The stack layout before running this opcode: [cond]
     /// The stack layout after running it: []
@@ -225,9 +220,9 @@ pub enum OpCode {
 #[derive(Clone, Copy, Eq)]
 pub struct OpCodeMetadata {
     /// Source's code line
-    pub line: usize,
+    pub line: u16,
     /// Source's code column
-    pub column: usize,
+    pub column: u16,
     /// Actual opcode
     pub opcode: OpCode,
 }
@@ -235,7 +230,7 @@ pub struct OpCodeMetadata {
 impl OpCodeMetadata {
     /// Creates a new [`OpCodeMetadata`]
     #[must_use]
-    pub fn new(line: usize, column: usize, opcode: OpCode) -> Self {
+    pub fn new(line: u16, column: u16, opcode: OpCode) -> Self {
         Self {
             line,
             column,

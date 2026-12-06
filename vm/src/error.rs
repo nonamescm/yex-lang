@@ -6,8 +6,8 @@ use crate::{Symbol, raise_err};
 pub struct InterpretError {
     pub msg: String,
     pub err: Symbol,
-    pub line: usize,
-    pub column: usize,
+    pub line: u16,
+    pub column: u16,
 }
 
 impl fmt::Display for InterpretError {

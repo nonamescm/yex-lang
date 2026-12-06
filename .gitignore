@@ -3,5 +3,6 @@ callgrind*
 perf.data*
 flamegraph.svg
 rust-toolchain
+heaptrack*
 .obsidian
 /advent-of-code-2026

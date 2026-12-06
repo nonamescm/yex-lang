@@ -6,16 +6,21 @@ use std::{
 };
 
 //pub mod file;
+pub mod char_;
 pub mod ffi;
 pub mod fun;
 pub mod list;
 pub mod result;
 pub mod str;
 pub mod symbol;
+pub mod tagged;
 pub mod tuple;
 pub mod yexmodule;
 
-use crate::{FnKind, VirtualMachine, debug, error::InterpretResult, gc::GcRef, raise};
+use crate::{
+    FnKind, VirtualMachine, debug, error::InterpretResult, gc::GcRef, literal::tagged::Tagged,
+    raise,
+};
 
 use fun::Fn;
 use list::List;
@@ -30,6 +35,7 @@ use self::{
 
 pub fn show(_: *mut VirtualMachine, x: Vec<Value>) -> InterpretResult<String> {
     match &x[0] {
+        Value::Char(c) => Ok(format!("'{c}'")),
         Value::Sym(s) => Ok(s.to_string()),
         Value::Str(s) => Ok(s.to_string()),
         Value::List(l) => Ok(l.to_string()),
@@ -111,6 +117,8 @@ pub enum Value {
     Num(f64),
     /// Strings
     Str(GcRef<String>),
+    /// Char
+    Char(char),
     /// erlang-like atoms
     Sym(YexSymbol),
     /// Booleans
@@ -124,7 +132,7 @@ pub enum Value {
     /// Tuples
     Tuple(Tuple),
     /// Tagged tuples
-    Tagged(GcRef<YexModule>, Symbol, Tuple),
+    Tagged(GcRef<Tagged>),
     /// FFI User Data
     UserData(UserData),
     /// External Libraries
@@ -149,11 +157,13 @@ impl Value {
             Value::List(xs) => xs.len(),
             Value::Num(_) => mem::size_of::<f64>(),
             Value::Sym(_) => mem::size_of::<Symbol>(),
+            Value::Char(_) => mem::size_of::<char>(),
             Value::Str(s) => s.len(),
             Value::Fn(f) => mem::size_of_val(f),
             Value::Bool(_) => mem::size_of::<bool>(),
             Value::Module(t) => mem::size_of_val(t),
-            Value::Tuple(t) | Value::Tagged(_, _, t) => t.len(),
+            Value::Tuple(t) => t.len(),
+            Value::Tagged(tagged) => tagged.tuple.len(),
             Value::FFI(f) => mem::size_of_val(f),
             Value::UserData(d) => mem::size_of_val(d),
             Value::Nil => 4,
@@ -176,26 +186,30 @@ impl Value {
     /// Convert the constant to a boolean
     #[must_use]
     pub fn to_bool(&self) -> bool {
-        use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
+        use Value::{
+            Bool, Char, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData,
+        };
 
         match self {
             Bool(b) => *b,
-            Str(s) if s.is_empty() => false,
-            Num(n) if *n == 0.0 => false,
-            Nil => false,
+            Str(s) => !s.is_empty(),
+            Num(n) => *n != 0.0,
             List(xs) => !xs.is_empty(),
-            Sym(_) | Str(_) | Num(_) | Fn(_) | FFI(_) | Module(_) | Tuple(_) | Tagged(..)
-            | UserData(_) => true,
+            Char(_) | Sym(_) | Module(_) | Tuple(_) | Tagged(..) => true,
+            Nil | Fn(_) | FFI(_) | UserData(_) => false,
         }
     }
 
     /// returns the type of the value
     #[must_use]
     pub fn type_of(&self) -> GcRef<YexModule> {
-        use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
+        use Value::{
+            Bool, Char, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData,
+        };
 
         match self {
-            Module(t) | Tagged(t, _, _) => return *t,
+            Module(t) => return *t,
+            Tagged(tag) => return tag.module,
             _ => {}
         }
 
@@ -209,6 +223,7 @@ impl Value {
             Sym(_) => YexModule::sym(),
             Tuple(_) => YexModule::tuple(),
             FFI(_) => YexModule::ffi(),
+            Char(_) => YexModule::char(),
             Module(_) | UserData(_) | Tagged(..) => unreachable!(),
         };
 
@@ -217,7 +232,7 @@ impl Value {
 
     pub fn mark_children(&mut self) {
         match self {
-            Value::Nil | Value::Num(_) | Value::Bool(_) | Value::Sym(_) => {}
+            Value::Nil | Value::Num(_) | Value::Bool(_) | Value::Sym(_) | Value::Char(_) => {}
             Value::Str(s) => {
                 s.mark();
             }
@@ -225,9 +240,11 @@ impl Value {
             Value::Fn(f) => {
                 debug!(
                     "(fn address = {:?}) (arg address = {:p}) Args: {:?}",
-                    f.body, f.args.inner, &*f.args
+                    f.body,
+                    f.args.inner(),
+                    &*f.args
                 );
-                for mut arg in f.args.iter().cloned() {
+                for mut arg in f.args.iter().copied() {
                     arg.mark_children();
                 }
                 f.args.mark();
@@ -244,7 +261,11 @@ impl Value {
                     value.mark_children();
                 }
             }
-            Value::Tagged(module, _, tuple) => {
+            Value::Tagged(tag) => {
+                tag.mark();
+
+                let mut module = tag.module;
+                let mut tuple = tag.tuple;
                 module.mark();
                 tuple.0.mark();
 
@@ -282,7 +303,9 @@ impl From<Value> for bool {
 
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use Value::{Bool, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData};
+        use Value::{
+            Bool, Char, FFI, Fn, List, Module, Nil, Num, Str, Sym, Tagged, Tuple, UserData,
+        };
         let tk = match self {
             Fn(f) => format!("fn({})", f.arity),
             Nil => "nil".to_string(),
@@ -290,13 +313,14 @@ impl std::fmt::Display for Value {
             Str(s) => "\"".to_owned() + s + "\"",
             Sym(s) => format!("{s}"),
             Num(n) => n.to_string(),
+            Char(c) => c.to_string(),
             Module(t) => format!("type '{}'", t.name),
             Tuple(t) => format!("{t}"),
             UserData(u) => format!("<userdata({:?})>", u.type_id()),
             FFI(f) => f.to_string(),
-            Tagged(_, tag, value) => {
-                write!(f, "({}", tag.as_str())?;
-                for item in value.0.iter() {
+            Tagged(tagged) => {
+                write!(f, "({}", tagged.name.as_str())?;
+                for item in tagged.tuple.0.iter() {
                     write!(f, " {item}")?;
                 }
                 write!(f, ")")?;
@@ -319,6 +343,16 @@ macro_rules! impl_numeric {
                     match (self, rhs) {
                         (Self::Num(x), Self::Num(y)) => Ok(Self::Num(x $op y)),
                         (Self::Str(x), Self::Str(y)) => Ok(Self::Str(GcRef::new(x.to_string() + &y))),
+                        (Self::Str(s), Self::Char(c)) => {
+                            let mut s = s.to_string();
+                            s.push(c);
+                            Ok(Self::Str(GcRef::new(s)))
+                        }
+                        (Self::Char(c), Self::Str(s)) => {
+                            let mut s = s.to_string();
+                            s.insert(0, c);
+                            Ok(Self::Str(GcRef::new(s)))
+                        }
                         (l, r) => raise!(TypeError, "Cannot apply '{}' operator between '{}' and '{}'", stringify!($t), l, r),
                     }
                 }
@@ -410,6 +444,7 @@ macro_rules! impl_get {
     };
 }
 
+impl_get!(char: Char);
 impl_get!(String: Str (s) => s.to_string());
 impl_get!(f64: Num);
 impl_get!(bool: Bool);
@@ -420,7 +455,7 @@ impl_get!(List: List);
 impl_get!(GcRef<Ffi>: FFI);
 impl_get!(UserData: UserData);
 impl_get!(Tuple: Tuple);
-impl_get!((GcRef<YexModule>, Symbol, Tuple): Tagged(m, s, t) => (*m, *s, *t));
+impl_get!(GcRef<Tagged>: Tagged(t) => *t);
 impl_get!(usize: Num(n) => {
     if n.fract() != 0.0 || n.is_nan() || n.is_infinite() || *n < 0.0 {
         return crate::raise!(ValueError, "Expected a positive integer, got '{}'", n);

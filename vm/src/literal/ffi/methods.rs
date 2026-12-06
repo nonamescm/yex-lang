@@ -1,5 +1,5 @@
 use crate::{
-    Symbol, Value, VirtualMachine,
+    Value, VirtualMachine,
     error::InterpretResult,
     gc::GcRef,
     literal::{TryGet, result},
@@ -17,9 +17,9 @@ pub fn open(_: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value> 
     }
 }
 
-pub fn get(_: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value> {
-    unreachable!();
-    let mut this: GcRef<Ffi> = args[1].get()?;
-    let identifier: Symbol = args[0].get()?;
-    Ok(this.get(&identifier).unwrap_or(Value::Nil))
+pub fn get(_: *mut VirtualMachine, _args: Vec<Value>) -> InterpretResult<Value> {
+    todo!();
+    // let mut this: GcRef<Ffi> = args[1].get()?;
+    // let identifier: Symbol = args[0].get()?;
+    // Ok(this.get(&identifier).unwrap_or(Value::Nil))
 }

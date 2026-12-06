@@ -516,6 +516,7 @@ impl Parser {
         let mut identifiers = vec![];
 
         let pat = match self.current.token {
+            Tkt::Char(c) => Pattern::Lit(Literal::Char(c)),
             Tkt::Num(n) => Pattern::Lit(Literal::Num(n)),
             Tkt::Str(ref s) => Pattern::Lit(Literal::Str(s.clone())),
             Tkt::Nil => Pattern::Lit(Literal::Unit),
@@ -1020,6 +1021,10 @@ impl Parser {
 
         let obj = match self.current.token.clone() {
             // literals
+            Tkt::Char(c) => {
+                self.next()?;
+                Expr::new(ExprKind::Lit(Literal::Char(c)), line, column)
+            }
             Tkt::Num(n) => {
                 self.next()?;
                 Expr::new(ExprKind::Lit(Literal::Num(n)), line, column)

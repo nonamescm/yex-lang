@@ -1,7 +1,8 @@
 use std::{borrow::Borrow, collections::HashMap};
 
 use vm::{
-    Bytecode, EnvTable, Fn, FnKind, List, OpCode, OpCodeMetadata, Symbol, Value, YexModule, gc::GcRef,
+    Bytecode, EnvTable, Fn, FnKind, List, OpCode, OpCodeMetadata, Symbol, Value, YexModule,
+    gc::GcRef,
 };
 
 use crate::parser::ast::{
@@ -29,14 +30,22 @@ pub struct Compiler {
 }
 
 impl Compiler {
+    #[must_use]
     pub fn new() -> Self {
         Compiler::default()
     }
 
+    #[must_use]
     pub fn with_constants(constants: Vec<Value>) -> Self {
-        Self { constants, ..Default::default() }
+        Self {
+            constants,
+            ..Default::default()
+        }
     }
 
+    #[must_use]
+    /// # Panics
+    /// Only panics on compiler failure
     pub fn compile_expr(mut self, expr: &Expr) -> (Bytecode, Vec<Value>) {
         self.scope_stack.push(Scope::new());
         self.expr(expr);
@@ -57,8 +66,8 @@ impl Compiler {
     fn emit_op(&mut self, op: OpCode, loc: &Location) {
         self.scope_mut().opcodes.push(OpCodeMetadata {
             opcode: op,
-            line: loc.line,
-            column: loc.column,
+            line: u16::try_from(loc.line).unwrap(),
+            column: u16::try_from(loc.column).unwrap(),
         });
     }
 
@@ -814,10 +823,14 @@ impl Compiler {
         let mut type_ = GcRef::new(YexModule::new(*decl, table));
         for (path, entry) in patch_list {
             let clone = type_;
-            type_
-                .as_mut()
-                .fields
-                .insert(entry, Value::Tagged(clone, *path, vec![].into()));
+            type_.as_mut().fields.insert(
+                entry,
+                Value::Tagged(GcRef::new(vm::literal::tagged::Tagged {
+                    module: clone,
+                    name: *path,
+                    tuple: vec![].into(),
+                })),
+            );
         }
 
         self.constants[index] = Value::Module(type_);
@@ -825,6 +838,9 @@ impl Compiler {
         self.emit_op(OpCode::Savg(*decl), loc);
     }
 
+    #[must_use]
+    /// # Panics
+    /// Only panics on compiler failure
     pub fn compile_stmts(mut self, stmts: &[Stmt]) -> (Bytecode, Vec<Value>) {
         self.scope_stack.push(Scope::new());
         for stmt in stmts {

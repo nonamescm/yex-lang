@@ -1,4 +1,4 @@
-use crate::{Symbol, Value, env::EnvTable, literal};
+use crate::{Symbol, Value, env::EnvTable, literal::{self, char_}};
 
 use super::{fun::Fn, list, str, tuple};
 
@@ -166,6 +166,31 @@ impl YexModule {
         Self::new(Symbol::from("Num"), methods)
     }
 
+    #[must_use]
+    pub fn char() -> Self {
+        let mut methods = EnvTable::new();
+
+        methods.insert(
+            Symbol::from("show"),
+            Value::Fn(Fn::new_native(1, |vm, x| {
+                super::show(vm, x).map(std::convert::Into::into)
+            })),
+        );
+
+        methods.insert(
+            Symbol::new("ord"),
+            Value::Fn(Fn::new_native(1, char_::methods::ord)),
+        );
+
+        methods.insert(
+            Symbol::new("chr"),
+            Value::Fn(Fn::new_native(1, char_::methods::chr)),
+        );
+
+
+        Self::new(Symbol::from("Char"), methods)
+    }
+
     /// Creates a new Sym type.
     #[must_use]
     pub fn sym() -> Self {
@@ -209,16 +234,6 @@ impl YexModule {
         methods.insert(
             Symbol::new("new"),
             Value::Fn(Fn::new_native(0, str::methods::new)),
-        );
-
-        methods.insert(
-            Symbol::new("ord"),
-            Value::Fn(Fn::new_native(1, str::methods::ord)),
-        );
-
-        methods.insert(
-            Symbol::new("chr"),
-            Value::Fn(Fn::new_native(1, str::methods::chr)),
         );
 
         methods.insert(

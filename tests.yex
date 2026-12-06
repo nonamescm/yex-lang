@@ -136,7 +136,7 @@ let collect =
 	List.fold (fn a b -> a + b) ""
 
 def numeric? chr =
-	Str.ord chr >= 48 && Str.ord chr <= 57 || chr == "."
+	Char.ord chr >= 48 && Char.ord chr <= 57 || chr == '.'
 
 type Token
 	= Add
@@ -149,20 +149,21 @@ type Token
 with
 	def fromCharList str =
 		match str with
-		| "+" :: rest -> (Token.Add, rest)
-		| "-" :: rest -> (Token.Sub, rest)
-		| "*" :: rest -> (Token.Mul, rest)
-		| "/" :: rest -> (Token.Div, rest)
-		| "(" :: rest -> (Token.Lpr, rest)
-		| ")" :: rest -> (Token.Rpr, rest)
+		| '+' :: rest -> (Token.Add, rest)
+		| '-' :: rest -> (Token.Sub, rest)
+		| '*' :: rest -> (Token.Mul, rest)
+		| '/' :: rest -> (Token.Div, rest)
+		| '(' :: rest -> (Token.Lpr, rest)
+		| ')' :: rest -> (Token.Rpr, rest)
 		| chr :: _ if numeric? chr ->
 			let
 				(_, number) = List.fold reducer (true, []) str;
 			in
 				(Token.Num (num (collect number)), List.drop (List.len number) str)
 
-		| chr :: rest if chr == "\n" || chr == "\t" || chr == " " ->
+		| chr :: rest if chr == '\n' || chr == '\t' || chr == ' ' ->
 			Token.fromCharList rest
+    | chr :: rest -> raise :ParseError ("Unexpected rest of input: " + chr)
 		where
 			def reducer chr (cond, number) =
 				if cond && numeric? chr
@@ -209,8 +210,7 @@ with
 			| _ -> (left, rest)
 
 	def fact xs =
-		let
-			(left, rest) = Ast.prim xs;
+		let (left, rest) = Ast.prim xs;
 		in
 			match rest with
 			| Token.Mul :: rest' ->
@@ -239,6 +239,7 @@ with
 				(num, rest) = Ast.prim xs';
 			in
 				(Ast.Mul (Ast.Lit (-1)) num, rest)
+    | _ -> raise :ParseError (show xs)
 end
 
 def eval expr =

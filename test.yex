@@ -1,0 +1,14 @@
+type Person = Person name age with end
+
+let (Person.Person "Alice" 19) = Person.Person "Alice" 19
+let _ = Person.Person "Alice" 19 == nil
+
+
+def wrapper () = tailcall 1000 nil
+  where
+    def tailcall n nil = match n with
+      | 0 -> 0
+      | _ -> =>tailcall (n - 1) nil;
+  end
+
+let _ = println (wrapper ())

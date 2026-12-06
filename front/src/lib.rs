@@ -1,4 +1,3 @@
-#![deny(missing_docs)]
 #![warn(clippy::pedantic)]
 #![allow(
     clippy::option_map_unit_fn,
@@ -9,11 +8,21 @@
 )]
 
 //! Compiler for the yex language
-mod compiler;
-mod error;
-mod lexer;
-mod parser;
-mod tokens;
+
+/// Compiler lives here
+pub mod compiler;
+
+/// Error values for the front-end all live here
+pub mod error;
+
+/// Lexer lives here
+pub mod lexer;
+
+/// Parser lives here
+pub mod parser;
+
+/// Token definitions
+pub mod tokens;
 
 use compiler::Compiler;
 pub use error::ParseError;

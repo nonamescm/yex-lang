@@ -23,7 +23,7 @@ pub fn map(vm: *mut VirtualMachine, args: Vec<Value>) -> InterpretResult<Value> 
     let result = (|| {
         let mut acc = List::new();
 
-        for it in xs.iter() {
+        for it in &xs {
             debug!("vm.shared_roots :: {:#?}", vm.shared_roots);
             vm.push(it);
             vm.push(Value::Fn(fun));

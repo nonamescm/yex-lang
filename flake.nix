@@ -5,10 +5,14 @@
     rust-overlay.url = "github:oxalica/rust-overlay";
   };
   outputs =
-    { self, nixpkgs, rust-overlay }:
+    {
+      self,
+      nixpkgs,
+      rust-overlay,
+    }:
     let
       system = "x86_64-linux";
-			overlays = [ (import rust-overlay) ];
+      overlays = [ (import rust-overlay) ];
       pkgs = import nixpkgs { inherit system overlays; };
     in
     {
@@ -44,6 +48,8 @@
           pkgs.rust-analyzer
           pkgs.gcc
           pkgs.pkg-config
+          pkgs.perf
+          pkgs.heaptrack
         ];
       };
     };

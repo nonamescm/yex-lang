@@ -2,8 +2,9 @@ use core::fmt;
 use std::{
     alloc::{self, Layout},
     fmt::Debug,
+    marker::PhantomData,
     ops::Deref,
-    ptr::{self, NonNull, null_mut},
+    ptr::{self, null_mut},
 };
 
 use crate::debug;
@@ -11,8 +12,70 @@ use crate::debug;
 pub static mut GC: Gc = Gc::new();
 
 #[derive(Debug)]
+struct Pool {
+    next: *mut Pool,
+    area: *mut u8,
+    capacity: usize,
+    used: usize,
+}
+
+impl Pool {
+    pub const MIN_SIZE: usize = 1024 * 1024;
+    pub const fn new() -> Self {
+        Self {
+            area: null_mut(),
+            next: null_mut(),
+            capacity: 0,
+            used: 0,
+        }
+    }
+
+    pub fn new_with_min_capacity(capacity: usize) -> Self {
+        let capacity = capacity.max(Self::MIN_SIZE);
+        let area = unsafe { alloc::alloc(Layout::array::<u8>(capacity).unwrap()) };
+        assert!(!area.is_null(), "Failed to allocate new pool.");
+
+        Self {
+            area,
+            capacity,
+            next: null_mut(),
+            used: 0,
+        }
+    }
+
+    unsafe fn allocate(&mut self, layout: Layout) -> Option<*mut u8> {
+        if self.capacity == 0 {
+            self.area = unsafe { alloc::alloc(Layout::array::<u8>(Self::MIN_SIZE).unwrap()) };
+            assert!(!self.area.is_null(), "Failed to allocate new pool.");
+            self.capacity = Self::MIN_SIZE;
+            self.used = 0;
+        }
+
+        let current = unsafe { self.area.add(self.used) as usize };
+        let aligned = (current + layout.align() - 1) & !(layout.align() - 1);
+        let padding = aligned - current;
+
+        if self.used.saturating_add(layout.size() + padding) > self.capacity {
+            return None;
+        }
+
+        let start = self.used;
+        self.used += layout.size() + padding;
+        unsafe { Some(self.area.add(start + padding)) }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Bucket {
+    root: *mut GcHeader,
+    class: usize,
+}
+
+#[derive(Debug)]
 pub struct Gc {
-    root: *mut GcRoot,
+    root: *mut GcHeader,
+    buckets: [Bucket; 22],
+    pool: *mut Pool,
     size: usize,
     threshold: usize,
 }
@@ -23,46 +86,118 @@ impl Default for Gc {
     }
 }
 
+const MAX_CLASS: usize = 2usize.pow(15);
+
+#[must_use]
+pub fn size_class(layout: Layout) -> Option<(usize, usize)> {
+    let total = layout.size() + layout.align();
+
+    if total < 256 {
+        let idx = total / 16;
+        Some((idx, (idx + 1) * 16))
+    } else if total < MAX_CLASS {
+        let class = (total + 1).next_power_of_two().max(1024);
+        let idx = class.trailing_zeros() as usize + 6;
+        Some((idx, class))
+    } else {
+        None
+    }
+}
+
 impl Gc {
     #[must_use]
     pub const fn new() -> Self {
-        Self {
+        let mut buckets = [Bucket {
             root: null_mut(),
+            class: 0,
+        }; 22];
+
+        let mut i = 0;
+        while i < 22 {
+            // mid-buckets
+            if i >= 16 {
+                buckets[i].class = 2usize.pow((i - 6) as u32);
+            }
+            // low buckets
+            else {
+                buckets[i].class = 16 + (i * 16);
+            }
+            i += 1;
+        }
+
+        Self {
+            pool: null_mut(),
+            root: null_mut(),
+            buckets,
             size: 0,
             threshold: 2usize.pow(10),
         }
     }
 
+    #[must_use]
+    fn class_of(&self, layout: Layout) -> Option<usize> {
+        for (idx, bucket) in self.buckets.iter().enumerate() {
+            if layout.size() + layout.align() < bucket.class {
+                return Some(idx);
+            }
+        }
+        None
+    }
+
+    #[must_use]
     pub fn should_collect(&self) -> bool {
         self.size >= self.threshold
     }
 
-    fn register(&mut self, ptr: *mut u8, layout: Layout) -> *mut GcRoot {
-        unsafe {
-            let root_layout = Layout::new::<GcRoot>();
-            let root: *mut GcRoot = alloc::alloc(root_layout).cast::<GcRoot>();
+    #[must_use]
+    unsafe fn allocate(&mut self, layout: Layout) -> *mut u8 {
+        if let Some((index, size)) = size_class(layout) {
+            let root = self.buckets[index].root;
+
             if root.is_null() {
-                alloc::handle_alloc_error(layout);
+                unsafe { self.buckets[index].root = (*self.buckets[index].root).next };
+                debug!("FOUND REUSABLE ROOT: {root:?}");
+                return root.cast::<u8>();
             }
-            root.write(GcRoot::new(ptr, layout));
-            (*root).next = self.root;
-            self.root = root;
 
-            self.size += layout.size();
-            self.size += root_layout.size();
+            let layout = Layout::from_size_align(size, layout.align()).unwrap();
 
-            root
+            if self.pool.is_null() {
+                self.pool = Box::into_raw(Box::new(Pool::new()));
+            }
+
+            loop {
+                if let Some(ptr) = unsafe { (*self.pool).allocate(layout) } {
+                    break ptr;
+                }
+
+                let pool = Box::into_raw(Box::new(Pool::new_with_min_capacity(
+                    layout.size() + layout.align(),
+                )));
+                unsafe { (*pool).next = self.pool };
+                self.pool = pool;
+            }
+        } else {
+            let pool = Box::into_raw(Box::new(Pool::new_with_min_capacity(
+                layout.size() + layout.align(),
+            )));
+            unsafe { (*pool).next = self.pool };
+            self.pool = pool;
+            unsafe { (*pool).allocate(layout).unwrap() }
         }
     }
 
-    pub fn allocate_vec<T>(&mut self, v: Vec<T>) -> *mut GcRoot {
+    #[must_use]
+    fn allocate_vec<T>(&mut self, v: Vec<T>) -> *mut GcHeader {
         let length = v.len();
 
-        let layout = Layout::array::<T>(length).unwrap();
+        let (layout, array_offset) = Layout::array::<T>(length)
+            .and_then(|l| Layout::new::<GcHeader>().extend(l))
+            .unwrap();
 
         let ptr = unsafe {
             if layout.size() != 0 {
-                alloc::alloc(layout).cast::<T>()
+                self.allocate(layout)
             } else {
                 ptr::dangling_mut()
             }
@@ -72,19 +207,36 @@ impl Gc {
             alloc::handle_alloc_error(layout);
         }
 
-        for (i, value) in v.into_iter().enumerate() {
-            unsafe {
-                ptr.add(i).write(value);
+        unsafe {
+            ptr.cast::<GcHeader>().write(GcHeader {
+                layout,
+                length,
+                next: null_mut(),
+                seen: false,
+                payload_offset: array_offset,
+            });
+            let array_ptr = unsafe { ptr.add(array_offset).cast::<T>() };
+            for (i, value) in v.into_iter().enumerate() {
+                array_ptr.add(i).write(value);
             }
         }
-        self.register(ptr.cast(), layout)
+
+        self.size += layout.size();
+
+        let root = ptr.cast::<GcHeader>();
+        unsafe { (*root).next = self.root };
+        self.root = root;
+        root
     }
 
-    pub fn alloc<T: Debug>(&mut self, value: T) -> *mut GcRoot {
+    #[must_use]
+    fn alloc<T: Debug>(&mut self, value: T) -> *mut GcHeader {
         unsafe {
-            let layout = Layout::new::<T>();
+            let (layout, struct_offset) = Layout::new::<GcHeader>()
+                .extend(Layout::new::<T>())
+                .unwrap();
 
-            let ptr = alloc::alloc(layout).cast::<T>();
+            let ptr = self.allocate(layout);
 
             if ptr.is_null() {
                 alloc::handle_alloc_error(layout);
@@ -97,9 +249,16 @@ impl Gc {
                 value,
             );
 
-            ptr.write(value);
-
-            let res = self.register(ptr.cast::<u8>(), layout);
+            ptr.cast::<GcHeader>().write(GcHeader {
+                layout,
+                next: null_mut(),
+                seen: false,
+                payload_offset: struct_offset,
+                length: 0,
+            });
+            let value_ptr = ptr.add(struct_offset).cast::<T>();
+            value_ptr.write(value);
+            self.size += layout.size();
 
             debug!(
                 "GC ALLOC: ptr={ptr:p}, type={}, self.size={}, self.threshold={}",
@@ -108,12 +267,15 @@ impl Gc {
                 self.threshold
             );
 
-            res
+            let root = ptr.cast::<GcHeader>();
+            unsafe { (*root).next = self.root };
+            self.root = root;
+            root
         }
     }
 
     pub fn sweep(&mut self) {
-        let mut prev: *mut GcRoot = null_mut();
+        let mut prev: *mut GcHeader = null_mut();
         let mut root = self.root;
 
         while !root.is_null() {
@@ -128,7 +290,7 @@ impl Gc {
                     debug!(
                         "SWEEP root={:p}, ptr={:p}, seen={}",
                         root,
-                        (*root).ptr,
+                        root,
                         (*root).seen
                     );
 
@@ -139,15 +301,15 @@ impl Gc {
                     }
 
                     let layout = (*root).layout;
-                    let ptr = (*root).ptr;
 
-                    if layout.size() != 0 {
-                        alloc::dealloc(ptr, layout);
-                        self.size -= layout.size();
+                    if layout.size() != 0
+                        && let Some(bucket) = self.class_of(layout)
+                    {
+                        (*root).next = self.buckets[bucket].root;
+                        self.buckets[bucket].root = root;
                     }
-                    let root_layout = Layout::new::<GcRoot>();
-                    alloc::dealloc(root.cast(), root_layout);
-                    self.size -= root_layout.size();
+
+                    self.size -= layout.size();
                 }
 
                 root = next;
@@ -158,76 +320,40 @@ impl Gc {
     }
 }
 
-#[derive(Debug, Copy, Clone)]
-pub struct GcRoot {
-    pub ptr: *mut u8,
+#[derive(Debug)]
+#[repr(C)]
+pub struct GcHeader {
     pub layout: Layout,
-    pub next: *mut GcRoot,
+    pub next: *mut GcHeader,
     pub seen: bool,
+    pub payload_offset: usize,
+    pub length: usize,
 }
 
-impl GcRoot {
-    pub fn new(ptr: *mut u8, layout: Layout) -> Self {
-        Self {
-            ptr,
-            layout,
-            next: null_mut(),
-            seen: false,
+impl GcHeader {
+    unsafe fn payload<T>(header: *mut Self) -> *mut T {
+        unsafe {
+            header
+                .cast::<u8>()
+                .add((*header).payload_offset)
+                .cast::<T>()
         }
     }
 }
 
 pub struct GcRef<T: ?Sized> {
-    pub inner: NonNull<T>,
-    root: *mut GcRoot,
+    root: *mut GcHeader,
+    _marker: PhantomData<T>,
 }
-
-impl<T: Sized + Debug> Debug for GcRef<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GcRef")
-            .field("inner", &self.inner)
-            .field("root", &self.root)
-            .field("value", &**self)
-            .finish()
-    }
-}
-
-impl<T: Debug> Debug for GcRef<[T]> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GcRef")
-            .field("inner", &self.inner)
-            .field("root", &self.root)
-            .field("value", &self.as_ref())
-            .finish()
-    }
-}
-
-impl<T: PartialEq + ?Sized> PartialEq for GcRef<T> {
-    fn eq(&self, other: &Self) -> bool {
-        unsafe { self.inner.as_ref() == other.inner.as_ref() }
-    }
-}
-
-impl<T: ?Sized> Clone for GcRef<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T: ?Sized> Copy for GcRef<T> {}
 
 impl<T: Debug> GcRef<T> {
     #[must_use]
     pub fn from_vec(v: Vec<T>) -> GcRef<[T]> {
         unsafe {
-            let len = v.len();
             let root = GC.allocate_vec(v);
             let result = GcRef {
-                inner: NonNull::slice_from_raw_parts(
-                    NonNull::new((*root).ptr.cast::<T>()).unwrap(),
-                    len,
-                ),
                 root,
+                _marker: PhantomData,
             };
             debug!("ALLOCATED GC VALUE: {result:#?}");
             result
@@ -239,8 +365,8 @@ impl<T: Debug> GcRef<T> {
         unsafe {
             let root = GC.alloc(value);
             let result = Self {
-                inner: NonNull::new((*root).ptr.cast::<T>()).unwrap(),
                 root,
+                _marker: PhantomData,
             };
 
             debug!("ALLOCATED GC VALUE: {result:#?}");
@@ -249,35 +375,94 @@ impl<T: Debug> GcRef<T> {
     }
 }
 
-impl<T: ?Sized> GcRef<T> {
+impl<T: ?Sized + GcPointee> GcRef<T> {
     pub fn mark(&mut self) {
         unsafe {
             debug!("== GC mark ==");
-            debug!(self.root, (*self.root).ptr, (*self.root).seen);
+            debug!(self.root, self.inner(), (*self.root).seen);
             (*self.root).seen = true;
         }
     }
 
+    #[must_use]
     pub fn is_marked(&self) -> bool {
         unsafe { (*self.root).seen }
     }
+
+    #[must_use]
+    pub fn inner(&self) -> *mut T {
+        unsafe { T::from_header(self.root) }
+    }
 }
 
-impl<T: ?Sized> AsMut<T> for GcRef<T> {
+impl<T: ?Sized + GcPointee> AsMut<T> for GcRef<T> {
     fn as_mut(&mut self) -> &mut T {
-        unsafe { self.inner.as_mut() }
+        unsafe { self.inner().as_mut_unchecked() }
     }
 }
 
-impl<T: ?Sized> AsRef<T> for GcRef<T> {
+impl<T: ?Sized + GcPointee> AsRef<T> for GcRef<T> {
     fn as_ref(&self) -> &T {
-        unsafe { self.inner.as_ref() }
+        unsafe { self.inner().as_ref_unchecked() }
     }
 }
 
-impl<T: ?Sized> Deref for GcRef<T> {
+impl<T: ?Sized + GcPointee> Deref for GcRef<T> {
     type Target = T;
     fn deref(&self) -> &Self::Target {
-        unsafe { self.inner.as_ref() }
+        unsafe { self.inner().as_ref_unchecked() }
+    }
+}
+
+impl<T: Sized + Debug> Debug for GcRef<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GcRef")
+            .field("inner", &self.inner())
+            .field("root", &self.root)
+            .field("value", &**self)
+            .finish()
+    }
+}
+
+impl<T: Debug> Debug for GcRef<[T]> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GcRef")
+            .field("inner", &self.inner())
+            .field("root", &self.root)
+            .field("value", &self.as_ref())
+            .finish()
+    }
+}
+
+impl<T: PartialEq + ?Sized + GcPointee> PartialEq for GcRef<T> {
+    fn eq(&self, other: &Self) -> bool {
+        unsafe { self.inner().as_ref() == other.inner().as_ref() }
+    }
+}
+
+impl<T: ?Sized> Clone for GcRef<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: ?Sized> Copy for GcRef<T> {}
+
+pub trait GcPointee {
+    unsafe fn from_header(header: *mut GcHeader) -> *mut Self;
+}
+
+impl<T: Sized> GcPointee for T {
+    unsafe fn from_header(header: *mut GcHeader) -> *mut Self {
+        unsafe { GcHeader::payload(header) }
+    }
+}
+
+impl<T> GcPointee for [T] {
+    unsafe fn from_header(header: *mut GcHeader) -> *mut Self {
+        unsafe {
+            let ptr = GcHeader::payload::<T>(header);
+            std::ptr::slice_from_raw_parts_mut(ptr.cast::<T>(), (*header).length)
+        }
     }
 }

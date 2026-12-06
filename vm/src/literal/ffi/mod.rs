@@ -23,13 +23,14 @@ impl Ffi {
     /// Open a external library
     /// # SAFETY:
     ///   This depends on safety of `dlopen`.
-    pub(crate) unsafe fn open(path: String) -> Result<Self, dlopen::Error> {
-        let _module: Container<Api> = unsafe { Container::load(&path)? };
-        Ok(Self {
-            module: unreachable!(),
-            table: None,
-            path,
-        })
+    pub(crate) unsafe fn open(_path: String) -> Result<Self, dlopen::Error> {
+        todo!()
+        // let _module: Container<Api> = unsafe { Container::load(&path)? };
+        // Ok(Self {
+        //     module: unreachable!(),
+        //     table: None,
+        //     path,
+        // })
     }
 
     pub fn get(&mut self, val: &Symbol) -> Option<Value> {

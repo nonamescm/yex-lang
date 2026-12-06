@@ -25,6 +25,7 @@ impl Lexer {
         }
     }
 
+    #[must_use]
     pub fn state(&self) -> (usize, usize, usize) {
         (self.line, self.column, self.idx)
     }
@@ -93,7 +94,7 @@ impl Lexer {
         Ok(unicode)
     }
 
-    fn escape_char(&mut self) -> Result<String, ParseError> {
+    fn escape_char(&mut self) -> Result<char, ParseError> {
         let char = match self.current() {
             'n' => '\n',
             't' => '\t',
@@ -107,27 +108,29 @@ impl Lexer {
             other => self.throw(format!("Unknow escape char '{other}'"))?,
         };
         self.next();
-        Ok(char.into())
+        Ok(char)
+    }
+
+    fn take_char(&mut self) -> Result<char, ParseError> {
+        match self.current() {
+            '\\' => {
+                self.next();
+                self.escape_char()
+            }
+            EOF => self.throw("Unclosed delimiter opened here")?,
+            other => {
+                self.next();
+                Ok(other)
+            }
+        }
     }
 
     fn take_str(&mut self) -> Result<String, ParseError> {
         let mut item = String::new();
 
         while self.current() != '"' {
-            let chr = match self.current() {
-                '\\' => {
-                    self.next();
-                    self.escape_char()?
-                }
-                EOF => self.throw("Unclosed delimiter opened here")?,
-                other => {
-                    let other = other.to_string();
-                    self.next();
-                    other
-                }
-            };
-
-            item.push_str(&chr);
+            let char = self.take_char()?;
+            item.push(char);
         }
         self.back();
         Ok(item)
@@ -199,6 +202,12 @@ impl Lexer {
                 let a = TokenType::Str(self.take_str()?);
                 self.next();
                 a
+            }
+            '\'' => {
+                self.next();
+                let char = self.take_char()?;
+                self.next();
+                TokenType::Char(char)
             }
             c if c.is_numeric() => {
                 let n = self.take_while(|c| c.is_numeric() || c == '.')?;

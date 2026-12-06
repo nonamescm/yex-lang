@@ -4,7 +4,7 @@ use crate::{
     error::InterpretError,
     gc::GcRef,
     literal::{TryGet, Value, nil, show},
-    raise_err,
+    raise,
 };
 use std::io::{self, Write};
 
@@ -20,9 +20,7 @@ macro_rules! insert_fn {
             $crate::Symbol::new($name),
             $crate::literal::Value::Fn($crate::literal::fun::Fn {
                 arity: $arity,
-                body: $crate::literal::fun::FnKind::Native(|_, it| {
-                    $fn(&*it)
-                }),
+                body: $crate::literal::fun::FnKind::Native(|_, it| $fn(&*it)),
                 args: GcRef::from_vec(Vec::new()),
             }),
         )
@@ -88,11 +86,13 @@ fn inspect(args: &[Value]) -> InterpretResult<Value> {
 }
 
 fn num(args: &[Value]) -> InterpretResult<Value> {
-    let str: String = args[0].get()?;
-
-    str.parse::<f64>()
-        .map(Value::Num)
-        .map_err(|_| raise_err!(TypeError, "Cannot convert '{}' to number", str))
+    match args[0] {
+        Value::Str(s) if let Ok(n) = s.parse::<f64>() => Ok(Value::Num(n)),
+        Value::Char(c) if c.is_ascii_digit() => {
+            Ok(Value::Num((c as usize - '0' as usize) as f64))
+        }
+        v => raise!(TypeError, "Cannot convert '{}' to number", v),
+    }
 }
 
 fn exit(args: &[Value]) -> InterpretResult<Value> {
@@ -126,6 +126,11 @@ pub fn prelude() -> EnvTable {
     insert_fn!(prelude, "raise", raise, 2);
 
     insert!(prelude, "Nil", Value::Module(GcRef::new(YexModule::nil())));
+    insert!(
+        prelude,
+        "Char",
+        Value::Module(GcRef::new(YexModule::char()))
+    );
     insert!(
         prelude,
         "Bool",

@@ -26,7 +26,7 @@ impl Tuple {
     }
 
     pub fn mark(&mut self) {
-        for mut value in self.0.iter().cloned() {
+        for mut value in self.0.iter().copied() {
             value.mark_children();
         }
         self.0.mark();
