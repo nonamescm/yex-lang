@@ -61,33 +61,24 @@ fn start(args: impl Iterator<Item = String>) -> i32 {
         }
 
         repl.add_history_entry(&line);
-        let mut constants = vec![];
 
-        if line.starts_with("def") || line.starts_with("let") || line.starts_with("type") {
-            match front::parse(line, constants.clone()) {
-                Ok((bt, ct)) => {
-                    constants.extend(ct.clone());
-                    vm.constants.extend(ct);
-                    vm.run(bt).unwrap_or_else(|e| println!("{e}"));
-                    println!("{}", vm.pop());
-                }
-                Err(err) => {
-                    eprintln!("{err}");
-                }
+        let parsed =
+            if line.starts_with("def") || line.starts_with("let") || line.starts_with("type") {
+                front::parse(line, vm.constants.clone())
+            } else {
+                front::parse_expr(line, vm.constants.clone())
+            };
+
+        match parsed {
+            Ok((bt, ct)) => {
+                vm.constants = ct;
+                vm.run(bt).unwrap_or_else(|e| println!("{e}"));
+                println!("{}", vm.pop());
             }
-        } else {
-            match front::parse_expr(line, constants.clone()) {
-                Ok((bt, ct)) => {
-                    constants.extend(ct.clone());
-                    vm.constants.extend(ct);
-                    vm.run(bt).unwrap_or_else(|e| println!("{e}"));
-                    println!("{}", vm.pop());
-                }
-                Err(err) => {
-                    eprintln!("{err}");
-                }
+            Err(err) => {
+                eprintln!("{err}");
             }
-        }
+        };
         vm.reset();
     }
 }
