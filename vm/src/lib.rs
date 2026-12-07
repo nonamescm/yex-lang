@@ -351,43 +351,46 @@ impl VirtualMachine {
                         let args: Vec<Value> = self.stack[at..len].iter().rev().copied().collect();
                         self.set_stack_len(at);
                         self.push(Value::Fn(fun.apply(&args)));
-                    } else {
-                        if arity > fun.arity {
-                            raise!(CallError, "Too many arguments passed to function {:?}", fun)?;
-                        }
-                        debug!("decode_instruction: arity = {}", arity);
-                        match fun.body {
-                            FnKind::Bytecode(bc) => {
-                                if self.stack_len() + fun.args.len() + 256 >= STACK_CAP {
-                                    raise!(StackOverflow, "Operand stack exhausted")?;
-                                }
-                                cur.ip += 1;
-                                self.push_all(&fun.args);
-                                self.frames.push(Frame {
-                                    bytecode: bc,
-                                    ip: 0,
-                                    locals: 0,
-                                });
-                                return Ok(());
-                            }
-                            FnKind::Native(fp) => {
-                                self.frames[fi].ip = cur.ip;
+                        cur.ip += 1;
+                        continue;
+                    }
 
-                                let len = self.stack_len();
-                                let at = len - arity;
-                                let current_shared_roots = self.shared_roots.len();
-                                let mut args: Vec<Value> =
-                                    Vec::with_capacity(arity + fun.args.len());
-                                args.extend(fun.args.iter().rev().copied());
-                                args.extend(self.stack[at..len].iter().rev().copied());
-                                self.set_stack_len(at);
-                                self.shared_roots.extend_from_slice(&args);
-                                debug!("call_native: args.len() = {}", args.len());
-                                let result = fp(self, args)?;
-                                self.shared_roots.truncate(current_shared_roots);
-                                self.push(result);
-                                *cur = Cursor::new(&self.frames[fi], self.used_locals);
+                    if arity > fun.arity {
+                        raise!(CallError, "Too many arguments passed to function {:?}", fun)?;
+                    }
+
+                    debug!("decode_instruction: arity = {}", arity);
+                    match fun.body {
+                        FnKind::Bytecode(bc) => {
+                            if self.stack_len() + fun.args.len() + 256 >= STACK_CAP {
+                                raise!(StackOverflow, "Operand stack exhausted")?;
                             }
+                            cur.ip += 1;
+                            self.push_all(fun.args.iter());
+                            self.frames.push(Frame {
+                                bytecode: bc,
+                                ip: 0,
+                                locals: 0,
+                            });
+                            self.debug_stack(&op);
+                            return Ok(());
+                        }
+                        FnKind::Native(fp) => {
+                            self.frames[fi].ip = cur.ip;
+
+                            let len = self.stack_len();
+                            let at = len - arity;
+                            let current_shared_roots = self.shared_roots.len();
+                            let mut args: Vec<Value> = Vec::with_capacity(arity + fun.args.len());
+                            args.extend(fun.args.iter().rev().copied());
+                            args.extend(self.stack[at..len].iter().rev().copied());
+                            self.set_stack_len(at);
+                            self.shared_roots.extend_from_slice(&args);
+                            debug!("call_native: args.len() = {}", args.len());
+                            let result = fp(self, args)?;
+                            self.shared_roots.truncate(current_shared_roots);
+                            self.push(result);
+                            *cur = Cursor::new(&self.frames[fi], self.used_locals);
                         }
                     }
                 }
@@ -583,7 +586,7 @@ impl VirtualMachine {
     #[cfg(debug_assertions)]
     /// Debug the values on the stack and in the bytecode
     pub fn debug_stack(&self, instruction: &OpCode) {
-        debug!(&self.stack);
+        debug!(&self.stack[..self.stack_len()]);
         debug!(instruction);
     }
 
@@ -619,9 +622,9 @@ impl VirtualMachine {
         }
     }
 
-    pub(crate) fn push_all(&mut self, constants: &[Value]) {
+    pub(crate) fn push_all<'a>(&'_ mut self, constants: impl Iterator<Item = &'a Value>) {
         unsafe {
-            debug_assert!(self.stack_len() + constants.len() < STACK_CAP);
+            debug_assert!(self.stack_len() + constants.size_hint().0 < STACK_CAP);
         }
 
         for v in constants {
@@ -649,7 +652,7 @@ impl VirtualMachine {
         F: ops::Fn(Value, Value) -> InterpretResult<T>,
     {
         let (a, b) = self.pop_two();
-        Ok(self.push(f(b, a)?.into()))
+        Ok(self.push(f(a, b)?.into()))
     }
 
     #[inline(always)]

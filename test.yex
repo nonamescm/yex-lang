@@ -1,5 +1,7 @@
 type Person = Person name age with end
 
+let _ = println (Person.Person "Alice" 19)
+
 let (Person.Person "Alice" 19) = Person.Person "Alice" 19
 let _ = Person.Person "Alice" 19 == nil
 

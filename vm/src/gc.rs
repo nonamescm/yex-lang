@@ -154,7 +154,7 @@ impl Gc {
         if let Some((index, size)) = size_class(layout) {
             let root = self.buckets[index].root;
 
-            if root.is_null() {
+            if !root.is_null() {
                 unsafe { self.buckets[index].root = (*self.buckets[index].root).next };
                 debug!("FOUND REUSABLE ROOT: {root:?}");
                 return root.cast::<u8>();

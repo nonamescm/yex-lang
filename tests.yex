@@ -1,8 +1,3 @@
-def assert message condition =
-	if !condition
-	then raise :AssertionError message
-	else nil
-
 type Test = Test name f with
 	def should msg cond =
 		if cond
@@ -108,24 +103,36 @@ let listTests = Test.test "List tests " (fn t ->
 			|> List.fold (fn acc x -> acc + x) 0;
 	end)
 
-let tailCallTest = Test.test "Tail call test" (fn t ->
+let tailCallTests = Test.test "Tail call tests" (fn t ->
 	[ t.eq "Done" (tailcall 100000 nil)
+  , t.eq 50005000 (sum 10000 0)
+	, t.eq "ok" (withTry 10000)
+  , t.eq 20000 (depth 20000)
 	]
 	where
 		def tailcall counter _ =
 			match counter with
 			| _ if counter > 0 -> =>tailcall (counter - 1) nil
 			| _ -> "Done";
+		def sum n acc = match n with
+			| 0 -> acc
+			| _ -> let step = n; in =>sum (n - 1) (acc + step);
+		def withTry n = match n with
+			| 0 -> "ok"
+			| _ -> let r = (try raise :Boom nil rescue e e); in =>withTry (n - 1);
+		def depth n = match n with
+			| 0 -> 0
+			| _ -> 1 + depth (n - 1);
 	end)
 
 let partialTests = Test.test "Partial application test" (fn t ->
 	[ t.eq (-10) (partial 1 2 3 4)
-	, t.eq (-10) ((partial 1) 2 3 4)
-	, t.eq (-10) ((partial 1 2) 3 4)
-	, t.eq (-10) ((partial 1 2 3) 4)
-	, t.eq (-10) (((partial 1) 2 3) 4)
-	, t.eq (-10) ((((partial 1) 2) 3) 4)
-	, t.eq (-10) (((partial 1) 2 3) 4)
+	, t.eq (-14) ((partial 2) 3 4 5)
+	, t.eq (-18) ((partial 3 4) 5 6)
+	, t.eq (-22) ((partial 4 5 6) 7)
+	, t.eq (-26) (((partial 5) 6 7) 8)
+	, t.eq (-30) ((((partial 6) 7) 8) 9)
+	, t.eq (-34) (((partial 7) 8 9) 10)
 	]
 	where
 		def partial a b c d = a * b - c * d;
@@ -269,12 +276,34 @@ let calculatorTests = Test.test "Calculator test" (fn t ->
 		|> t.eq 4.2
 	])
 
+def churn n = List.map (fn i -> Person.p "x" i) (build n [])
+def build n acc = match n with
+  | 0 -> acc
+  | _ -> =>build (n - 1) (n :: acc)
+def survivors () =
+  let
+    kept = [Token.Add, Token.Sub, Token.Num 7];
+    junk = churn 100000;
+  in
+    kept
+def afterChurn () =
+  let junk = churn 100000;
+  in Token.Mul == Token.Mul && Token.Div != Token.Mul
+
+let gcTests = Test.test "GC survival" (fn t ->
+	[ t.eq [Token.Add, Token.Sub, Token.Num 7] (survivors ())
+	, t.eq 100000 (List.len (churn 100000))
+	, t.should "variants still equal after churn" (afterChurn ())
+	])
+
 let _ = List.map Test.run
 	[ operatorTests
 	, typeTests
 	, exceptionTests
 	, listTests
 	, partialTests
+  , tailCallTests
 	, concatTests
 	, calculatorTests
+  , gcTests
 	]
